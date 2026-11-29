@@ -26,12 +26,18 @@ assert o3['streamSettings']['network'] == 'http', o3['streamSettings']
 assert 'host' in o3['streamSettings']['httpSettings']
 print('trojan h2 OK')
 
-# --- ss fully removed ---
-assert 'ss://' not in tester.SCHEMES
+# --- legacy ss banned; ss-2022 allowed via sing-box ---
+assert 'ss://' not in tester.XRAY_SCHEMES
 assert tester.link_outbound('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#x') is None
-links = tester.content_to_links('ss://abc@1.2.3.4:443#x\nvless://u@2.3.4.5:443?security=tls#y')
-assert links == ['vless://u@2.3.4.5:443?security=tls#y'], links
-print('ss removed OK')
+assert tester.singbox_outbound('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#x') is None
+ss22_link = 'ss://' + base64.b64encode(b'2022-blake3-aes-256-gcm:j4DddfVg3zON1s3Wfbmdn2WWhLCWAaOJyKqdeKvxh4A=').decode() + '@1.2.3.4:8388#s22'
+links = tester.content_to_links('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#old\n' + ss22_link + '\nvless://u@2.3.4.5:443?security=tls#y')
+assert links == [ss22_link, 'vless://u@2.3.4.5:443?security=tls#y'], links
+sb_ss22 = tester.singbox_outbound(ss22_link)
+assert sb_ss22 and sb_ss22['type'] == 'shadowsocks' and sb_ss22['method'] == '2022-blake3-aes-256-gcm', sb_ss22
+assert tester.link_has_fp(ss22_link) is True
+assert tester.link_has_fp('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#old') is False
+print('legacy ss banned + ss-2022 OK')
 
 # --- ws/grpc/tls still fine ---
 o4 = tester.link_outbound('vless://u@w.com:443?security=tls&type=ws&host=w.com&path=%2Fws#z')
@@ -247,5 +253,45 @@ finally:
     tester.query_greynoise_classification = orig_query
 
 print('GreyNoise threat filter OK')
+
+# --- Sing-box dual-core parsers (hy2, tuic, anytls, naive, ss2022) ---
+hy2_l = 'hy2://pw123@1.2.3.4:443?sni=ex.com&insecure=1&obfs=salamander&obfs-password=opw&mport=50000-51000&upmbps=100#h'
+h2_l  = 'hysteria2://pw123@1.2.3.4:443?sni=ex.com&insecure=1&obfs=salamander&obfs-password=opw&mport=50000-51000&upmbps=100#other'
+out_hy2 = tester.singbox_outbound(hy2_l)
+assert out_hy2['type'] == 'hysteria2' and out_hy2['server_ports'] == ['50000:51000']
+assert out_hy2['obfs'] == {'type': 'salamander', 'password': 'opw'}
+assert out_hy2['up_mbps'] == 100 and out_hy2['tls']['insecure'] is True
+assert tester.dedup_signature(hy2_l) == tester.dedup_signature(h2_l)
+assert tester.base_signature(hy2_l) == tester.base_signature(h2_l)
+assert tester.link_has_fp(hy2_l) is True
+
+tuic_l = 'tuic://uuid1:pw@5.6.7.8:8443?congestion_control=bbr&alpn=h3&sni=t.com&allowInsecure=1&udp_relay_mode=native#tu'
+out_tuic = tester.singbox_outbound(tuic_l)
+assert out_tuic['type'] == 'tuic' and out_tuic['uuid'] == 'uuid1' and out_tuic['password'] == 'pw'
+assert out_tuic['tls']['alpn'] == ['h3'] and out_tuic['tls']['insecure'] is True
+assert tester.link_has_fp(tuic_l) is True
+
+any_l = 'anytls://secpw@9.8.7.6:443?sni=docs.microsoft.com&fp=chrome&insecure=1#any'
+out_any = tester.singbox_outbound(any_l)
+assert out_any['type'] == 'anytls' and out_any['password'] == 'secpw'
+assert out_any['tls']['utls'] == {'enabled': True, 'fingerprint': 'chrome'}
+assert tester.link_has_fp(any_l) is True
+
+naive_l = 'naive+https://user:pass@1.1.1.1:443?sni=n.com#nv'
+out_naive = tester.singbox_outbound(naive_l)
+assert out_naive['type'] == 'naive' and out_naive['username'] == 'user' and out_naive['quic'] is False
+naive_q = 'naive+quic://user:pass@1.1.1.1:443?sni=n.com#nvq'
+assert tester.singbox_outbound(naive_q)['quic'] is True
+assert tester.link_has_fp(naive_l) is True
+
+assert tester.core_for_link('vless://u@1.2.3.4:443#v') == 'xray'
+assert tester.core_for_link(hy2_l) == 'singbox'
+assert tester.core_for_link(tuic_l) == 'singbox'
+assert tester.core_for_link(any_l) == 'singbox'
+assert tester.core_for_link(naive_l) == 'singbox'
+assert tester.core_for_link(ss22_link) == 'singbox'
+assert tester.proto_label(hy2_l) == 'hysteria2'
+assert tester.proto_label(ss22_link) == 'ss-2022'
+print('Sing-box dual-core parsers OK')
 
 print('ALL UNIT TESTS PASSED')

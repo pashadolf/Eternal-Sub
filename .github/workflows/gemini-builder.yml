@@ -43,8 +43,24 @@ jobs:
           chmod +x ./bin/xray
           ./bin/xray version
 
+      - name: Install Sing-box Core (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download --repo SagerNet/sing-box -p "sing-box-*-linux-amd64.tar.gz" -D /tmp --clobber
+          SB_VER=$(gh release view --repo SagerNet/sing-box --json tagName -q .tagName)
+          echo "SINGBOX_VERSION=$SB_VER" >> "$GITHUB_ENV"
+          echo "sing-box version: $SB_VER"
+          SB_TGZ=$(ls /tmp/sing-box-*-linux-amd64.tar.gz | head -n 1)
+          tar -xzf "$SB_TGZ" --strip-components=1 -C ./bin
+          chmod +x ./bin/sing-box
+          LD_LIBRARY_PATH=./bin ./bin/sing-box version
+
+      - name: Run Unit Tests
+        run: python _unit_test.py
+
       - name: Run Tester
-        run: python tester.py --settings settings.json --xray ./bin/xray --out-prefix Github-Gemini
+        run: python tester.py --settings settings.json --xray ./bin/xray --singbox ./bin/sing-box --out-prefix Github-Gemini
 
       # Runs only if the tester succeeded (exit 0).
       # If the tester found nothing (exit 3) this step is skipped
@@ -58,7 +74,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes - sub identical to previous run."
           else
-            git commit -m "[skip ci] update Github-Gemini sub (xray ${XRAY_VERSION}, $(date -u '+%Y-%m-%d %H:%M') UTC)"
+            git commit -m "[skip ci] update Github-Gemini sub (xray ${XRAY_VERSION} + sing-box ${SINGBOX_VERSION}, $(date -u '+%Y-%m-%d %H:%M') UTC)"
             git pull --rebase --autostash origin main || true
             git push origin HEAD:main
           fi

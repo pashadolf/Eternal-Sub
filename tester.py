@@ -26,7 +26,17 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ---------------------------------------------------------------- constants
 
-SCHEMES = ("vless://", "vmess://", "trojan://")
+XRAY_SCHEMES = ("vless://", "vmess://", "trojan://")
+SINGBOX_SCHEMES = (
+    "hysteria2://", "hy2://", "tuic://", "anytls://",
+    "naive+https://", "naive+quic://", "naive://", "ss://",
+)
+SCHEMES = XRAY_SCHEMES + SINGBOX_SCHEMES
+SS2022_METHODS = frozenset({
+    "2022-blake3-aes-128-gcm",
+    "2022-blake3-aes-256-gcm",
+    "2022-blake3-chacha20-poly1305",
+})
 CURL = "curl.exe" if os.name == "nt" else "curl"
 FLAG_GEMINI = "\u264a"                      # ♊
 FLAG_BELIZE = "\U0001f1e7\U0001f1ff"        # 🇧🇿 — makes US sort to top in clients
@@ -55,6 +65,11 @@ XRAY_CANDIDATES_WIN = [
     r"C:\Program Files\FlyFrogLLC\Happ\core\xray.exe",
     r"C:\v2rayN\bin\Xray\xray.exe",
     r"C:\v2rayN\xray\xray.exe",
+]
+SINGBOX_CANDIDATES_WIN = [
+    r"C:\Program Files\FlyFrogLLC\Happ\core\sing-box.exe",
+    r"C:\v2rayN\bin\sing_box\sing-box.exe",
+    r"C:\v2rayN\sing-box\sing-box.exe",
 ]
 
 try:
@@ -101,23 +116,29 @@ def parse_params(query):
             (kv.partition("=") for kv in query.split("&")) if k}
 
 
-def find_xray(explicit):
+def _find_binary(explicit, win_candidates, bin_name):
     if explicit:
-        if os.path.isfile(explicit):
-            return explicit
-        return None
-    for p in XRAY_CANDIDATES_WIN:
+        return explicit if os.path.isfile(explicit) else None
+    for p in win_candidates:
         if os.path.isfile(p):
             return p
-    for p in ("./bin/xray", "./bin/xray.exe", "./xray", "./xray.exe"):
+    for p in (f"./bin/{bin_name}", f"./bin/{bin_name}.exe", f"./{bin_name}", f"./{bin_name}.exe"):
         if os.path.isfile(p):
             return os.path.abspath(p)
-    path = os.environ.get("PATH", "")
-    for d in path.split(os.pathsep):
-        c = os.path.join(d, "xray.exe" if os.name == "nt" else "xray")
+    exe = f"{bin_name}.exe" if os.name == "nt" else bin_name
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        c = os.path.join(d, exe)
         if os.path.isfile(c):
             return c
     return None
+
+
+def find_xray(explicit):
+    return _find_binary(explicit, XRAY_CANDIDATES_WIN, "xray")
+
+
+def find_singbox(explicit):
+    return _find_binary(explicit, SINGBOX_CANDIDATES_WIN, "sing-box")
 
 
 # ---------------------------------------------------------------- link -> xray outbound
@@ -278,6 +299,270 @@ def link_outbound(link):
     return None
 
 
+# ---------------------------------------------------------------- link -> sing-box outbound
+
+def _split_uri_auth_host_query(link, scheme_len):
+    raw = link[scheme_len:].split("#", 1)[0].strip()
+    if "@" not in raw:
+        return None
+    userinfo, rest = raw.rsplit("@", 1)
+    hp, _, query = rest.partition("?")
+    addr, port = split_host_port(hp)
+    if not addr or port <= 0:
+        return None
+    return userinfo, addr, port, parse_params(query)
+
+
+def _is_insecure(p):
+    return (p.get("insecure", "").lower() in ("1", "true", "yes") or
+            p.get("allowinsecure", "").lower() in ("1", "true", "yes"))
+
+
+def _decode_ss2022_parts(link):
+    raw = link[5:].split("#", 1)[0].strip()
+    if not raw:
+        return None
+    query = ""
+    if "?" in raw:
+        raw, _, query = raw.partition("?")
+    if "@" in raw:
+        userinfo, _, hp = raw.rpartition("@")
+        if ":" not in userinfo:
+            userinfo = b64_decode(userinfo)
+    else:
+        decoded = b64_decode(raw)
+        if "@" not in decoded:
+            return None
+        userinfo, _, hp = decoded.rpartition("@")
+    if ":" not in userinfo:
+        return None
+    method, _, password = userinfo.partition(":")
+    method = urllib.parse.unquote(method).strip().lower()
+    password = urllib.parse.unquote(password).strip()
+    if method not in SS2022_METHODS or not password:
+        return None
+    p = parse_params(query)
+    if p.get("plugin"):
+        return None
+    addr, port = split_host_port(hp)
+    if not addr or port <= 0:
+        return None
+    return method, password, addr, port
+
+
+def is_ss2022(link):
+    if not link.startswith("ss://"):
+        return False
+    try:
+        return _decode_ss2022_parts(link) is not None
+    except Exception:
+        return False
+
+
+def parse_hysteria2_sb(link):
+    slen = 12 if link.startswith("hysteria2://") else 6  # hy2://
+    parsed = _split_uri_auth_host_query(link, slen)
+    if not parsed:
+        return None
+    userinfo, addr, port, p = parsed
+    sni = p.get("sni") or p.get("peer") or addr
+    tls = {"enabled": True, "server_name": sni, "insecure": _is_insecure(p)}
+    if p.get("alpn"):
+        alpn = [x.strip() for x in p["alpn"].split(",") if x.strip()]
+        if alpn:
+            tls["alpn"] = alpn
+    out = {
+        "type": "hysteria2",
+        "tag": "proxy",
+        "server": addr,
+        "password": urllib.parse.unquote(userinfo),
+        "tls": tls,
+    }
+    mport = p.get("mport", "").strip()
+    port_ranges = []
+    if mport:
+        for seg in mport.split(","):
+            seg = seg.strip()
+            if "-" in seg:
+                a, _, b = seg.partition("-")
+                if a.isdigit() and b.isdigit():
+                    port_ranges.append(f"{int(a)}:{int(b)}")
+            elif seg.isdigit():
+                port_ranges.append(f"{int(seg)}:{int(seg)}")
+    if port_ranges:
+        out["server_ports"] = port_ranges
+        out["hop_interval"] = "30s"
+    else:
+        out["server_port"] = port
+
+    if p.get("obfs", "").lower() == "salamander" and p.get("obfs-password"):
+        out["obfs"] = {"type": "salamander", "password": p["obfs-password"]}
+    for key, dst in (("upmbps", "up_mbps"), ("up", "up_mbps"),
+                     ("downmbps", "down_mbps"), ("down", "down_mbps")):
+        m = re.match(r"(\d+)", p.get(key, ""))
+        if m and int(m.group(1)) > 0 and dst not in out:
+            out[dst] = int(m.group(1))
+    return out
+
+
+def parse_tuic_sb(link):
+    parsed = _split_uri_auth_host_query(link, 7)  # tuic://
+    if not parsed:
+        return None
+    userinfo, addr, port, p = parsed
+    if ":" not in userinfo:
+        return None
+    uuid_part, _, password = userinfo.partition(":")
+    uuid_part = urllib.parse.unquote(uuid_part).strip()
+    password = urllib.parse.unquote(password)
+    if not uuid_part:
+        return None
+    cc = p.get("congestion_control", "bbr").lower()
+    if cc not in ("cubic", "new_reno", "bbr"):
+        cc = "bbr"
+    udp_mode = p.get("udp_relay_mode", "native").lower()
+    if udp_mode not in ("native", "quic"):
+        udp_mode = "native"
+    alpn = [x.strip() for x in p.get("alpn", "h3").split(",") if x.strip()] or ["h3"]
+    zero_rtt = (p.get("reduce_rtt", "").lower() in ("1", "true", "yes") or
+                p.get("zero_rtt_handshake", "").lower() in ("1", "true", "yes"))
+    return {
+        "type": "tuic",
+        "tag": "proxy",
+        "server": addr,
+        "server_port": port,
+        "uuid": uuid_part,
+        "password": password,
+        "congestion_control": cc,
+        "udp_relay_mode": udp_mode,
+        "zero_rtt_handshake": zero_rtt,
+        "tls": {
+            "enabled": True,
+            "server_name": p.get("sni") or addr,
+            "insecure": _is_insecure(p),
+            "alpn": alpn,
+        },
+    }
+
+
+def parse_anytls_sb(link):
+    parsed = _split_uri_auth_host_query(link, 9)  # anytls://
+    if not parsed:
+        return None
+    userinfo, addr, port, p = parsed
+    tls = {
+        "enabled": True,
+        "server_name": p.get("sni") or addr,
+        "insecure": _is_insecure(p),
+    }
+    if p.get("fp"):
+        tls["utls"] = {"enabled": True, "fingerprint": p["fp"]}
+    return {
+        "type": "anytls",
+        "tag": "proxy",
+        "server": addr,
+        "server_port": port,
+        "password": urllib.parse.unquote(userinfo),
+        "tls": tls,
+    }
+
+
+def parse_naive_sb(link):
+    if link.startswith("naive+https://"):
+        slen, default_quic = 14, False
+    elif link.startswith("naive+quic://"):
+        slen, default_quic = 13, True
+    else:
+        slen, default_quic = 8, False  # naive://
+    parsed = _split_uri_auth_host_query(link, slen)
+    if not parsed:
+        return None
+    userinfo, addr, port, p = parsed
+    if ":" in userinfo:
+        user, _, pw = userinfo.partition(":")
+    else:
+        user, pw = userinfo, ""
+    quic = default_quic or p.get("quic", "").lower() in ("1", "true", "yes")
+    return {
+        "type": "naive",
+        "tag": "proxy",
+        "server": addr,
+        "server_port": port,
+        "username": urllib.parse.unquote(user),
+        "password": urllib.parse.unquote(pw),
+        "quic": quic,
+        "tls": {
+            "enabled": True,
+            "server_name": p.get("sni") or addr,
+            "insecure": _is_insecure(p),
+        },
+    }
+
+
+def parse_ss2022_sb(link):
+    parts = _decode_ss2022_parts(link)
+    if not parts:
+        return None
+    method, password, addr, port = parts
+    return {
+        "type": "shadowsocks",
+        "tag": "proxy",
+        "server": addr,
+        "server_port": port,
+        "method": method,
+        "password": password,
+    }
+
+
+SINGBOX_PARSERS = {
+    "hysteria2://": parse_hysteria2_sb,
+    "hy2://": parse_hysteria2_sb,
+    "tuic://": parse_tuic_sb,
+    "anytls://": parse_anytls_sb,
+    "naive+https://": parse_naive_sb,
+    "naive+quic://": parse_naive_sb,
+    "naive://": parse_naive_sb,
+    "ss://": parse_ss2022_sb,
+}
+
+
+def singbox_outbound(link):
+    for scheme, fn in SINGBOX_PARSERS.items():
+        if link.startswith(scheme):
+            try:
+                return fn(link)
+            except Exception:
+                return None
+    return None
+
+
+def core_for_link(link):
+    if link.startswith(XRAY_SCHEMES):
+        return "xray"
+    if link.startswith(SINGBOX_SCHEMES):
+        return "singbox"
+    return None
+
+
+def proto_label(link):
+    if link.startswith(("hysteria2://", "hy2://")):
+        return "hysteria2"
+    if link.startswith("tuic://"):
+        return "tuic"
+    if link.startswith("anytls://"):
+        return "anytls"
+    if link.startswith(("naive+https://", "naive+quic://", "naive://")):
+        return "naive"
+    if link.startswith("ss://"):
+        return "ss-2022"
+    out = link_outbound(link)
+    if out:
+        p = out.get("protocol", "unknown")
+        st = out.get("streamSettings", {})
+        return f"{p} ({st.get('network', 'tcp')}/{st.get('security', 'none')})"
+    return link.split("://", 1)[0].lower()
+
+
 # ---------------------------------------------------------------- remark / renaming
 
 def link_remark(link, fallback):
@@ -339,6 +624,19 @@ def dedup_signature(link):
             pass
         return body
 
+    if link.startswith("ss://"):
+        try:
+            parts = _decode_ss2022_parts(link)
+            if parts:
+                method, password, addr, port = parts
+                return f"ss2022://{method}:{password}@{addr}:{port}"
+        except Exception:
+            pass
+        return body
+
+    if body.startswith("hysteria2://"):
+        body = "hy2://" + body[12:]
+
     if "?" in body:
         path, _, qs = body.partition("?")
         p = parse_params(qs)
@@ -367,8 +665,13 @@ def dedup_signature(link):
 
 
 def link_has_fp(link):
-    """True if the link simulates a browser TLS fingerprint (uTLS). Reality
-    always counts: it is uTLS by design and clients inject a default fp."""
+    """True if the link simulates a browser TLS fingerprint (uTLS) or uses a
+    modern QUIC/Stealth/2022 transport handled by sing-box (Hy2/TUIC/AnyTLS/Naive/SS-2022)."""
+    if link.startswith(("hysteria2://", "hy2://", "tuic://", "anytls://",
+                        "naive+https://", "naive+quic://", "naive://")):
+        return True
+    if link.startswith("ss://"):
+        return is_ss2022(link)
     if link.startswith("vmess://"):
         try:
             o = json.loads(b64_decode(link[8:].split("#", 1)[0]))
@@ -444,6 +747,17 @@ def base_signature(link):
         return body
 
     body = link.split("#", 1)[0].strip()
+    if link.startswith("ss://"):
+        try:
+            parts = _decode_ss2022_parts(link)
+            if parts:
+                method, password, addr, port = parts
+                return f"ss2022://{method}:{password}@{addr}:{port}"
+        except Exception:
+            pass
+        return body
+    if body.startswith("hysteria2://"):
+        body = "hy2://" + body[12:]
     if "?" in body:
         path, _, qs = body.partition("?")
         p = parse_params(qs)
@@ -504,16 +818,28 @@ def fetch_url(url, timeout=25):
         return resp.read().decode("utf-8", "ignore")
 
 
+_SCHEME_PAT = re.compile(
+    r"(vless|vmess|trojan|hysteria2|hy2|tuic|anytls|naive\+https|naive\+quic|naive|ss)://"
+)
+
+
 def content_to_links(content):
-    if not re.search(r"(vless|vmess|trojan)://", content):
+    if not _SCHEME_PAT.search(content):
         try:
             dec = b64_decode("".join(content.split()))
-            if re.search(r"(vless|vmess|trojan)://", dec):
+            if _SCHEME_PAT.search(dec):
                 content = dec
         except Exception:
             pass
-    return [l.strip() for l in re.split(r"\r?\n", content)
-            if l.strip().startswith(SCHEMES)]
+    out = []
+    for l in re.split(r"\r?\n", content):
+        l = l.strip()
+        if not l.startswith(SCHEMES):
+            continue
+        if l.startswith("ss://") and not is_ss2022(l):
+            continue
+        out.append(l)
+    return out
 
 
 def download_subs(urls, require_fp=False):
@@ -702,36 +1028,65 @@ def quality_battery(port, q, workdir):
     return True, ""
 
 
-def test_config(xray_path, item, base_port, max_latency_ms, allowed,
+def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowed,
                 gemini_timeout, workdir, qcfg):
     idx = worker_index()
     port = base_port + idx
-    cfg_path = os.path.join(workdir, f"xray_w{idx}.json")
+    raw_link = item["raw"]
+    core = core_for_link(raw_link)
+    cfg_path = os.path.join(workdir, f"{core or 'xray'}_w{idx}.json")
 
-    outbound = link_outbound(item["raw"])
-    if outbound is None:
-        return {**item, "alive": False, "status": "UNSUPPORTED", "ping": 0,
-                "loc": "", "ip": "", "gemini": False, "quality_ok": True,
-                "q_fail": "", "google_loc": ""}
+    res = {**item, "alive": False, "status": "DEAD", "ping": 0, "loc": "",
+           "ip": "", "gemini": False, "quality_ok": True, "q_fail": "",
+           "google_loc": "", "core": core or "none", "proto": proto_label(raw_link)}
 
-    cfg = {
-        "log": {"loglevel": "none"},
-        "inbounds": [{"port": port, "listen": "127.0.0.1", "protocol": "socks",
-                      "settings": {"auth": "noauth", "udp": True}}],
-        "outbounds": [outbound, {"protocol": "freedom", "tag": "direct"}],
-    }
+    if core == "xray":
+        outbound = link_outbound(raw_link)
+        if outbound is None:
+            res["status"] = "UNSUPPORTED"
+            return res
+        cfg = {
+            "log": {"loglevel": "none"},
+            "inbounds": [{"port": port, "listen": "127.0.0.1", "protocol": "socks",
+                          "settings": {"auth": "noauth", "udp": True}}],
+            "outbounds": [outbound, {"protocol": "freedom", "tag": "direct"}],
+        }
+        cmd = [xray_path, "run", "-c", cfg_path]
+        proc_env = None
+    elif core == "singbox":
+        if not singbox_path:
+            res["status"] = "UNSUPPORTED"
+            return res
+        outbound = singbox_outbound(raw_link)
+        if outbound is None:
+            res["status"] = "UNSUPPORTED"
+            return res
+        cfg = {
+            "log": {"level": "error"},
+            "inbounds": [{"type": "socks", "tag": "socks-in",
+                          "listen": "127.0.0.1", "listen_port": port}],
+            "outbounds": [outbound, {"type": "direct", "tag": "direct"}],
+            "route": {"final": "proxy"},
+        }
+        cmd = [singbox_path, "run", "-c", cfg_path]
+        proc_env = os.environ.copy()
+        sb_dir = os.path.dirname(os.path.abspath(singbox_path))
+        prev_ld = proc_env.get("LD_LIBRARY_PATH", "")
+        proc_env["LD_LIBRARY_PATH"] = f"{sb_dir}:{prev_ld}" if prev_ld else sb_dir
+    else:
+        res["status"] = "UNSUPPORTED"
+        return res
+
     with open(cfg_path, "w", encoding="utf-8") as f:
         json.dump(cfg, f)
 
     trace_t = max(3, int(round(max_latency_ms / 1000)))
-    res = {**item, "alive": False, "status": "DEAD", "ping": 0, "loc": "",
-           "ip": "", "gemini": False, "quality_ok": True, "q_fail": "",
-           "google_loc": ""}
     proc = None
     try:
-        proc = subprocess.Popen([xray_path, "run", "-c", cfg_path],
+        proc = subprocess.Popen(cmd,
                                 stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL)
+                                stderr=subprocess.DEVNULL,
+                                env=proc_env)
         time.sleep(0.3)
 
         t0 = time.time()
@@ -953,7 +1308,9 @@ def write_report(path, sub_stats, summary, gemini_ok, started, prefix):
     run_link = (f"https://github.com/{repo}/actions/runs/{run_id}"
                 if repo and run_id else "_local run_")
     xray_ver = os.environ.get("XRAY_VERSION", "n/a")
+    sb_ver = os.environ.get("SINGBOX_VERSION", "n/a")
     cc = Counter(r["loc"] for r in gemini_ok)
+    pc = Counter(r.get("proto") or proto_label(r["raw"]) for r in gemini_ok)
     s = summary
 
     lines = ["# Github-Gemini — Build Report", ""]
@@ -961,6 +1318,7 @@ def write_report(path, sub_stats, summary, gemini_ok, started, prefix):
     lines.append(f"- **Date (UTC):** {time.strftime('%Y-%m-%d %H:%M')}")
     lines.append(f"- **Duration:** {int((time.time() - started) / 60)} min")
     lines.append(f"- **Xray core:** {xray_ver}")
+    lines.append(f"- **Sing-box core:** {sb_ver}")
     lines += ["", "## Funnel", ""]
     if s.get("no_fp"):
         lines.append(f"- **No-fingerprint excluded:** {s['no_fp']} configs "
@@ -992,6 +1350,13 @@ def write_report(path, sub_stats, summary, gemini_ok, started, prefix):
         lines += ["| Country | Gemini-OK |", "|---|---|"]
         for c, n in cc.most_common():
             lines.append(f"| {c} {flag_of(c)} | {n} |")
+    else:
+        lines.append("_none_")
+    lines += ["", "## Protocols in sub", ""]
+    if pc:
+        lines += ["| Protocol / Transport | Count |", "|---|---|"]
+        for p_name, n in pc.most_common():
+            lines.append(f"| {p_name} | {n} |")
     else:
         lines.append("_none_")
     lines += ["", "## Per-subscription performance", "",
@@ -1028,6 +1393,7 @@ def main():
     ap.add_argument("--configs-file", help="skip downloads; test this local file")
     ap.add_argument("--out-prefix", default="Github-Gemini")
     ap.add_argument("--xray", help="path to xray binary")
+    ap.add_argument("--singbox", help="path to sing-box binary")
     ap.add_argument("--workers", type=int)
     ap.add_argument("--max-configs", type=int)
     ap.add_argument("--dry-run", action="store_true",
@@ -1095,19 +1461,26 @@ def main():
              if require_fp and total_no_fp else ""))
 
     if args.dry_run:
-        ok = sum(1 for it in items if link_outbound(it["raw"]) is not None)
+        ok = sum(1 for it in items
+                 if link_outbound(it["raw"]) is not None or singbox_outbound(it["raw"]) is not None)
         print(f"[dry-run] parseable: {ok}/{len(items)}  "
               f"unsupported: {len(items) - ok}")
         for st in sub_stats:
             print(f"    {st['url'][:70]:<70} fetched={st['fetched']} unique={st['unique']}")
         sys.exit(0)
 
-    # 2. xray
+    # 2. cores (xray + sing-box)
     xray_path = find_xray(args.xray)
     if not xray_path:
         print("[!] xray binary not found — pass --xray PATH")
         sys.exit(2)
     print(f"[+] xray: {xray_path}")
+
+    singbox_path = find_singbox(args.singbox)
+    if singbox_path:
+        print(f"[+] sing-box: {singbox_path}")
+    else:
+        print("[!] sing-box binary not found — sing-box protocols (hy2/tuic/anytls/ss2022/naive) will be skipped")
 
     workdir = os.path.join(os.environ.get("RUNNER_TEMP", os.environ.get("TEMP", "/tmp")),
                            "gemini_tester")
@@ -1120,7 +1493,7 @@ def main():
     results = []
     deadline = started + budget_min * 60
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futs = {pool.submit(test_config, xray_path, it, base_port, max_latency,
+        futs = {pool.submit(test_config, xray_path, singbox_path, it, base_port, max_latency,
                             allowed, gemini_timeout, workdir, qcfg): it
                 for it in items}
         done = 0
@@ -1264,6 +1637,10 @@ def main():
     if cc:
         print("  Gemini-OK by country: " + "  ".join(
             f"{c}:{n}" for c, n in cc.most_common()))
+    pc = Counter(r.get("proto") or proto_label(r["raw"]) for r in gemini_ok)
+    if pc:
+        print("  Gemini-OK by protocol: " + "  ".join(
+            f"{p}:{n}" for p, n in pc.most_common()))
 
     # 5. write outputs (UTF-8, no BOM, LF)
     if final_links:
