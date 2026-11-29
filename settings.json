@@ -127,6 +127,7 @@
     "https://raw.githubusercontent.com/mohamadfg-dev/telegram-v2ray-configs-collector/refs/heads/main/category/vless.txt",
     "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/refs/heads/main/WHITE-CIDR-RU-all.txt",
     "https://raw.githubusercontent.com/shaoyouvip/free/refs/heads/main/base64.txt",
-    "https://raw.githubusercontent.com/zhuhaiuk/free-nodes/refs/heads/main/nodes.txt"
+    "https://raw.githubusercontent.com/zhuhaiuk/free-nodes/refs/heads/main/nodes.txt",
+    "https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/SSTime"
   ]
 }
