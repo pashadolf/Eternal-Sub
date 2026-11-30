@@ -292,6 +292,21 @@ assert tester.core_for_link(naive_l) == 'singbox'
 assert tester.core_for_link(ss22_link) == 'singbox'
 assert tester.proto_label(hy2_l) == 'hysteria2'
 assert tester.proto_label(ss22_link) == 'ss-2022'
+
+# Hysteria2 dedup by password@host:port (ignore sni/insecure/mport differences; keep diff hosts separate)
+hy2_bad_sni = 'hy2://pw123@38.76.150.108:36712?insecure=1&sni=off#bad'
+hy2_no_insec = 'hysteria2://pw123@38.76.150.108:36712?sni=example.com#noinsec'
+hy2_best = 'hysteria2://pw123@38.76.150.108:36712?insecure=1&sni=example.com#best'
+hy2_other_host = 'hy2://pw123@13.36.234.11:36712?insecure=1&sni=example.com#other'
+assert tester.base_signature(hy2_bad_sni) == tester.base_signature(hy2_no_insec) == tester.base_signature(hy2_best)
+assert tester.base_signature(hy2_best) != tester.base_signature(hy2_other_host)
+deduped_hy2 = tester.deduplicate_by_fp_priority([
+    {'raw': hy2_bad_sni, 'name': 'bad'},
+    {'raw': hy2_no_insec, 'name': 'noinsec'},
+    {'raw': hy2_best, 'name': 'best'},
+    {'raw': hy2_other_host, 'name': 'other'},
+])
+assert [x['name'] for x in deduped_hy2] == ['best', 'other'], deduped_hy2
 print('Sing-box dual-core parsers OK')
 
 print('ALL UNIT TESTS PASSED')

@@ -717,6 +717,14 @@ def fp_priority(link):
             return (_FP_NO_FP_PRIORITY, is_real)
         return (_FP_PRIORITY.get(fp_val, _FP_PRIORITY_DEFAULT), is_real)
 
+    if link.startswith(("hysteria2://", "hy2://")):
+        q = link.split("?", 1)[1].split("#", 1)[0] if "?" in link else ""
+        p = parse_params(q)
+        sni = p.get("sni", "").strip()
+        bad_sni = (not sni or sni.lower() == "off" or "\u2026" in sni)
+        insec = 0 if _is_insecure(p) else 1
+        return (1 if bad_sni else 0, insec)
+
     q = link.split("?", 1)[1] if "?" in link else ""
     q = q.split("#", 1)[0]
     p = parse_params(q)
@@ -756,8 +764,17 @@ def base_signature(link):
         except Exception:
             pass
         return body
-    if body.startswith("hysteria2://"):
-        body = "hy2://" + body[12:]
+    if body.startswith(("hysteria2://", "hy2://")):
+        slen = 12 if body.startswith("hysteria2://") else 6
+        try:
+            parsed = _split_uri_auth_host_query(body, slen)
+            if parsed:
+                userinfo, addr, port, _ = parsed
+                return f"hy2://{urllib.parse.unquote(userinfo)}@{addr.lower()}:{port}"
+        except Exception:
+            pass
+        if body.startswith("hysteria2://"):
+            body = "hy2://" + body[12:]
     if "?" in body:
         path, _, qs = body.partition("?")
         p = parse_params(qs)
