@@ -793,11 +793,10 @@ def base_signature(link):
             except Exception:
                 port = 0
             pbk = p.get("pbk", "")
-            sid = p.get("sid", "")
-            sni = p.get("sni", "")
-            flow = p.get("flow", "")
-            net = p.get("type", "tcp")
-            return f"reality://{uuid_part}@{port}?pbk={pbk}&sid={sid}&sni={sni}&flow={flow}&net={net}"
+            net = p.get("type", "tcp").lower()
+            if net in ("raw", ""):
+                net = "tcp"
+            return f"reality://{uuid_part}@{port}?pbk={pbk}&net={net}"
 
         # Standard VLESS / Trojan: normalize query parameters (sorted, fp stripped)
         clean_qs = "&".join(f"{k}={v}" for k, v in sorted(p.items()) if k != "fp")
@@ -806,17 +805,34 @@ def base_signature(link):
     return body
 
 
+def dedup_priority(link):
+    """Full priority tuple for deduplicate_by_fp_priority:
+    extends fp_priority with transport preference (tcp > raw > others),
+    explicit fp > omitted fp, and non-empty sni."""
+    base = fp_priority(link)
+    if link.startswith(("vmess://", "hysteria2://", "hy2://")):
+        return base
+    q = link.split("?", 1)[1].split("#", 1)[0] if "?" in link else ""
+    p = parse_params(q)
+    net = p.get("type", "tcp").lower()
+    net_rank = 0 if net in ("tcp", "") else (1 if net == "raw" else 2)
+    missing_fp = 0 if p.get("fp") else 1
+    missing_sni = 0 if p.get("sni") else 1
+    return (*base, net_rank, missing_fp, missing_sni)
+
+
 def deduplicate_by_fp_priority(items):
     """Given a list of item dicts (each with a 'raw' link), keep only one
-    per base_signature, preferring chrome > firefox > safari > others.
+    per base_signature, preferring chrome > firefox > safari > others,
+    and tcp > raw among equal fingerprints.
     Items that are NOT fingerprint-bearing (no fp, not reality) are treated
     as lowest priority within their group.
     Insertion order of the *winning* item is preserved."""
-    best = {}          # base_sig -> item with lowest fp_priority value
+    best = {}          # base_sig -> item with lowest dedup_priority value
     order = []         # preserve first-seen order of base_sigs
     for item in items:
         sig = base_signature(item["raw"])
-        pri = fp_priority(item["raw"])
+        pri = dedup_priority(item["raw"])
         if sig not in best:
             best[sig] = (pri, item)
             order.append(sig)

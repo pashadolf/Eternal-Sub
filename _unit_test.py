@@ -307,6 +307,19 @@ deduped_hy2 = tester.deduplicate_by_fp_priority([
     {'raw': hy2_other_host, 'name': 'other'},
 ])
 assert [x['name'] for x in deduped_hy2] == ['best', 'other'], deduped_hy2
+
+# Reality tcp vs raw dedup (same uuid+port+pbk -> same sig; tcp beats raw; grpc stays separate)
+r_raw = 'vless://SoonTeam@v2ray.x0netbot.net:443?type=raw&security=reality&fp=chrome&pbk=PK1&sni=a.com#raw'
+r_tcp = 'vless://SoonTeam@v2ray.x0netbot.net:443?type=tcp&security=reality&fp=chrome&pbk=PK1&sni=b.com#tcp'
+r_grpc = 'vless://SoonTeam@v2ray.x0netbot.net:443?type=grpc&security=reality&fp=chrome&pbk=PK1&sni=a.com#grpc'
+assert tester.base_signature(r_raw) == tester.base_signature(r_tcp)
+assert tester.base_signature(r_raw) != tester.base_signature(r_grpc)
+deduped_real = tester.deduplicate_by_fp_priority([
+    {'raw': r_raw, 'name': 'raw'},
+    {'raw': r_tcp, 'name': 'tcp'},
+    {'raw': r_grpc, 'name': 'grpc'},
+])
+assert [x['name'] for x in deduped_real] == ['tcp', 'grpc'], deduped_real
 print('Sing-box dual-core parsers OK')
 
 print('ALL UNIT TESTS PASSED')
