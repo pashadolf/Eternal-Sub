@@ -1,7 +1,7 @@
 {
   "workers": 50,
   "base_port": 28100,
-  "max_latency_ms": 5000,
+  "max_latency_ms": 4000,
   "gemini_timeout_s": 8,
   "max_configs": 50000,
   "runtime_budget_min": 90,
@@ -17,7 +17,7 @@
   "ka_req_timeout": 2,
   "ka_spread": 8,
   "dl_bytes": 2500000,
-  "dl_min_bps": 30000,
+  "dl_min_bps": 150000,
   "dl_stall_secs": 3,
   "dl_max_secs": 12,
   "up_bytes": 524288,
