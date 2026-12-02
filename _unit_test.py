@@ -320,6 +320,28 @@ deduped_real = tester.deduplicate_by_fp_priority([
     {'raw': r_grpc, 'name': 'grpc'},
 ])
 assert [x['name'] for x in deduped_real] == ['tcp', 'grpc'], deduped_real
+
+# SG Hysteria2 link from @Raydikalx + country_allowed_subs gate
+sg_hy2 = 'hysteria2://5c02ab88-7b9c-11ea-8fc9-f23c913c8d2b@f3e81f7d-tpp9c0-tvvhcz-tl32.sg7.hyhuawei.com:443?fm=%257B%250A%2520%2520%2522quicParams%2522%2520:%2520%257B%250A%2520%2520%2520%2520%2522congestion%2522%2520:%2520%2522brutal%2522%250A%2520%2520%257D%250A%257D&type=hysteria&security=tls&sni=f3e81f7d-tpp9c0-tvvhcz-tl32.sg7.hyhuawei.com&alpn=h3#SG'
+out_sg = tester.singbox_outbound(sg_hy2)
+assert out_sg and out_sg['type'] == 'hysteria2' and out_sg['server'] == 'f3e81f7d-tpp9c0-tvvhcz-tl32.sg7.hyhuawei.com'
+assert out_sg['tls']['alpn'] == ['h3']
+
+c_rules = {'SG': ['0xRadikal/Free-v2ray-Configs@main/light/configs_base64.txt']}
+radikal_light = 'https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/light/configs_base64.txt'
+other_sub = 'https://raw.githubusercontent.com/pourih/pfs-servers-list/refs/heads/main/verified.txt'
+assert tester.country_sub_allowed('SG', {'sub': radikal_light, 'subs': {radikal_light}}, c_rules) is True
+assert tester.country_sub_allowed('SG', {'sub': other_sub, 'subs': {other_sub}}, c_rules) is False
+assert tester.country_sub_allowed('SG', {'sub': other_sub, 'subs': {other_sub, radikal_light}}, c_rules) is True
+assert tester.country_sub_allowed('DE', {'sub': other_sub, 'subs': {other_sub}}, c_rules) is True
+
+# Ensure deduplicate_by_fp_priority merges subs when collapsing duplicates
+m_dedup = tester.deduplicate_by_fp_priority([
+    {'raw': r_tcp, 'name': 'a', 'sub': other_sub, 'subs': {other_sub}},
+    {'raw': r_raw, 'name': 'b', 'sub': radikal_light, 'subs': {radikal_light}},
+])
+assert len(m_dedup) == 1 and m_dedup[0]['subs'] == {other_sub, radikal_light}, m_dedup
+
 print('Sing-box dual-core parsers OK')
 
 print('ALL UNIT TESTS PASSED')

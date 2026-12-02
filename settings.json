@@ -41,6 +41,11 @@
     "IE",
     "BE"
   ],
+  "country_allowed_subs": {
+    "SG": [
+      "0xRadikal/Free-v2ray-Configs@main/light/configs_base64.txt"
+    ]
+  },
   "subscription_urls": [
     "https://raw.githubusercontent.com/pourih/pfs-servers-list/refs/heads/main/verified.txt",
     "https://github.com/miladtahanian/V2RayCFGDumper/raw/refs/heads/main/sub.txt",

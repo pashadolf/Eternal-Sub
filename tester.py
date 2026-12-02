@@ -837,9 +837,14 @@ def deduplicate_by_fp_priority(items):
             best[sig] = (pri, item)
             order.append(sig)
         else:
-            cur_pri, _ = best[sig]
+            cur_pri, cur_item = best[sig]
+            merged_subs = set(cur_item.get("subs") or ()) | set(item.get("subs") or ())
             if pri < cur_pri:
+                if merged_subs:
+                    item["subs"] = merged_subs
                 best[sig] = (pri, item)
+            elif merged_subs:
+                cur_item["subs"] = merged_subs
     return [best[sig][1] for sig in order]
 
 
@@ -910,13 +915,17 @@ def download_subs(urls, require_fp=False):
         for i, raw in enumerate(links):
             sig = dedup_signature(raw)
             if sig in seen:
+                if isinstance(seen[sig], dict):
+                    seen[sig]["subs"].add(url)
                 continue
-            seen[sig] = True
             if require_fp and not link_has_fp(raw):
+                seen[sig] = True
                 st["no_fp"] += 1
                 continue
-            items.append({"raw": raw, "sub": url,
-                          "name": link_remark(raw, f"node_{len(items) + 1}")})
+            it = {"raw": raw, "sub": url, "subs": {url},
+                  "name": link_remark(raw, f"node_{len(items) + 1}")}
+            seen[sig] = it
+            items.append(it)
             st["unique"] += 1
 
     # Second-pass dedup: among configs that share the same server/port/uuid
@@ -1061,8 +1070,20 @@ def quality_battery(port, q, workdir):
     return True, ""
 
 
+def country_sub_allowed(loc, item, country_allowed_subs):
+    """If loc has a per-country subscription whitelist, return True only when
+    at least one source URL for this item matches one of the allowed patterns."""
+    if not country_allowed_subs:
+        return True
+    patterns = country_allowed_subs.get((loc or "").upper())
+    if not patterns:
+        return True
+    item_subs = item.get("subs") or {item.get("sub", "")}
+    return any(pat in s for s in item_subs for pat in patterns)
+
+
 def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowed,
-                gemini_timeout, workdir, qcfg):
+                gemini_timeout, workdir, qcfg, country_allowed_subs=None):
     idx = worker_index()
     port = base_port + idx
     raw_link = item["raw"]
@@ -1150,7 +1171,7 @@ def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowe
                     res["status"] = "IRAN_QFAIL"
             return res
 
-        if res["loc"] not in allowed:
+        if res["loc"] not in allowed or not country_sub_allowed(res["loc"], item, country_allowed_subs):
             res["status"] = "OTHER_COUNTRY"
             return res
 
@@ -1440,6 +1461,9 @@ def main():
 
     allowed = set(settings.get("allowed_countries",
                  ["US", "CA", "DE", "FR", "NL", "GB", "CH", "NO", "TR", "AE", "SG", "AU", "NZ", "FI", "SE", "IE", "BE"]))
+    country_allowed_subs = {
+        k.upper(): v for k, v in settings.get("country_allowed_subs", {}).items() if v
+    }
     workers = args.workers or int(settings.get("workers", 24))
     max_latency = int(settings.get("max_latency_ms", 5000))
     gemini_timeout = int(settings.get("gemini_timeout_s", 6))
@@ -1527,7 +1551,7 @@ def main():
     deadline = started + budget_min * 60
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = {pool.submit(test_config, xray_path, singbox_path, it, base_port, max_latency,
-                            allowed, gemini_timeout, workdir, qcfg): it
+                            allowed, gemini_timeout, workdir, qcfg, country_allowed_subs): it
                 for it in items}
         done = 0
         for fut in as_completed(futs):
