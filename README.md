@@ -27,10 +27,10 @@
 | هسته | پروتکل‌ها و ترنسپورت‌های پشتیبانی‌شده | فیلتر امنیتی و ضد DPI |
 | :--- | :--- | :--- |
 | **Xray-core** | `VLESS` (Reality, TCP, RAW, XHTTP, gRPC, WS, H2)، `VMess`، `Trojan` | الزام داشتن uTLS Fingerprint (`fp`) یا Reality |
-| **Sing-box** | `Hysteria 2` (`hy2://` / `hysteria2://` + Salamander + Port Hopping)، `TUIC v5`، `AnyTLS`، `NaiveProxy`، `Shadowsocks-2022` | شدوساکس‌های قدیمی (غیر `2022-blake3-*`) کاملاً مسدود هستند |
+| **Sing-box** | `Hysteria 2` (`hy2://` / `hysteria2://` + Salamander + Port Hopping)، `TUIC v5`، `AnyTLS`، `NaiveProxy`، (`Shadowsocks-2022` در تنظیمات فعلی غیرفعال است) | شدوساکس‌های قدیمی کاملاً مسدود هستند و `SS-2022` فعلاً غیرفعال شده است |
 
 > [!TIP]
-> از آنجا که خروجی ساب ترکیبی از پروتکل‌های مدرن (`VLESS Reality`، `Hysteria 2`، `AnyTLS`، `SS-2022`) است، برای استفاده از تمام کانفیگ‌ها از کلاینت‌هایی با پشتیبانی **Sing-box / Dual-Core** مثل **Hiddify**، **v2rayN**، **v2rayNG** (نسخه‌های جدید)، **Nekobox** یا **Shadowrocket** استفاده کنید.
+> از آنجا که خروجی ساب ترکیبی از پروتکل‌های مدرن (`VLESS Reality`، `Hysteria 2`، `AnyTLS`) است، برای استفاده از تمام کانفیگ‌ها از کلاینت‌هایی با پشتیبانی **Sing-box / Dual-Core** مثل **Hiddify**، **v2rayN**، **v2rayNG** (نسخه‌های جدید)، **Nekobox** یا **Shadowrocket** استفاده کنید.
 
 ---
 
@@ -87,6 +87,7 @@ Eternal-Sub/
 | `up_bytes` / `up_max_secs` | `512KB` / `10s` | حجم تست آپلود و حداکثر زمان مجاز |
 | `ka_requests` / `ka_spread` | `6` / `8` | تعداد درخواست Keep-Alive و سقف نوسان (Jitter) |
 | `require_fingerprint` | `true` | الزام uTLS Fingerprint برای لینک‌های TLS |
+| `allow_ss2022` | `false` | غیرفعال‌سازی موقت کانفیگ‌های Shadowsocks-2022 در فیلترینگ |
 | `greynoise_filter` | `true` | مسدودسازی آی‌پی‌های `suspicious` و `malicious` |
 | `allowed_countries` | ۱۷ کشور | `US, CA, DE, FR, NL, GB, CH, NO, TR, AE, SG, AU, NZ, FI, SE, IE, BE` |
 | `country_allowed_subs` | `SG` | محدودیت دریافت آی‌پی سنگاپور صرفاً از منبع مشخص‌شده |

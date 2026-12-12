@@ -33,6 +33,8 @@ assert tester.singbox_outbound('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#x') is
 ss22_link = 'ss://' + base64.b64encode(b'2022-blake3-aes-256-gcm:j4DddfVg3zON1s3Wfbmdn2WWhLCWAaOJyKqdeKvxh4A=').decode() + '@1.2.3.4:8388#s22'
 links = tester.content_to_links('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#old\n' + ss22_link + '\nvless://u@2.3.4.5:443?security=tls#y')
 assert links == [ss22_link, 'vless://u@2.3.4.5:443?security=tls#y'], links
+links_no_ss = tester.content_to_links('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#old\n' + ss22_link + '\nvless://u@2.3.4.5:443?security=tls#y', allow_ss2022=False)
+assert links_no_ss == ['vless://u@2.3.4.5:443?security=tls#y'], links_no_ss
 sb_ss22 = tester.singbox_outbound(ss22_link)
 assert sb_ss22 and sb_ss22['type'] == 'shadowsocks' and sb_ss22['method'] == '2022-blake3-aes-256-gcm', sb_ss22
 assert tester.link_has_fp(ss22_link) is True
