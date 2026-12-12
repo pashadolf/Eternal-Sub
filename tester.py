@@ -895,7 +895,7 @@ def download_subs(urls, require_fp=False):
         return url, None, last_err
 
     contents = {}
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=12) as pool:
         futs = [pool.submit(grab, u) for u in urls]
         for fut in as_completed(futs):
             url, text, err = fut.result()
@@ -958,7 +958,7 @@ def load_local_configs(path, require_fp=False):
         if require_fp and not link_has_fp(raw):
             no_fp += 1
             continue
-        items.append({"raw": raw, "sub": label,
+        items.append({"raw": raw, "sub": label, "subs": {label},
                       "name": link_remark(raw, f"node_{len(items) + 1}")})
 
     # Second-pass dedup: keep highest-priority fingerprint per base signature
@@ -1278,25 +1278,31 @@ def extract_candidate_ips(r):
 def query_greynoise_classification(ip, timeout=4):
     """
     Query GreyNoise Community API for IP threat intelligence.
+    Retries once on HTTP 429 rate-limit.
     Returns: 'clean', 'unknown', 'benign', 'suspicious', 'malicious', or 'error'
     """
     if not ip or not re.match(r"^\d+\.\d+\.\d+\.\d+$", ip):
         return "clean"
     url = f"https://api.greynoise.io/v3/community/{ip}"
-    req = urllib.request.Request(url, headers={"User-Agent": "curl/8.2.1"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode())
-            return data.get("classification", "unknown").lower()
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return "clean"  # 404 = IP not observed scanning the internet
-        return "error"
-    except Exception:
-        return "error"
+    for attempt in (1, 2):
+        req = urllib.request.Request(url, headers={"User-Agent": "curl/8.2.1"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode())
+                return data.get("classification", "unknown").lower()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return "clean"  # 404 = IP not observed scanning the internet
+            if e.code == 429 and attempt == 1:
+                time.sleep(1.2)
+                continue
+            return "error"
+        except Exception:
+            return "error"
+    return "error"
 
 
-def filter_candidates_by_greynoise(candidates, blocked_classes, max_workers=5):
+def filter_candidates_by_greynoise(candidates, blocked_classes, max_workers=4, stats_out=None):
     """
     Check egress and server IPs of candidate configs against GreyNoise Community API.
     Drops candidates whose IP classification is in blocked_classes (e.g. {'suspicious', 'malicious'}).
@@ -1327,6 +1333,15 @@ def filter_candidates_by_greynoise(candidates, blocked_classes, max_workers=5):
             except Exception:
                 ip_classifications[ip] = "error"
 
+    if stats_out is not None:
+        cls_counts = Counter(ip_classifications.values())
+        stats_out.update({
+            "ips": len(unique_ips),
+            "clean": cls_counts.get("clean", 0),
+            "errors": cls_counts.get("error", 0),
+            "flagged": sum(cls_counts.get(c, 0) for c in blocked_classes),
+        })
+
     kept = []
     excluded = []
     for r in candidates:
@@ -1350,8 +1365,8 @@ def filter_candidates_by_greynoise(candidates, blocked_classes, max_workers=5):
 # ---------------------------------------------------------------- report
 
 def sub_short_name(url):
-    m = re.search(r"github(?:usercontent)?\.com/([^/]+)/", url)
-    owner = (m.group(1) + "/") if m else ""
+    m = re.search(r"github(?:usercontent)?\.com/([^/]+)/|cdn\.jsdelivr\.net/gh/([^/@]+)", url)
+    owner = ((m.group(1) or m.group(2)) + "/") if m else ""
     tail = [p for p in url.rstrip("/").split("/") if p]
     return (owner + (tail[-1] if tail else ""))[:42]
 
@@ -1387,9 +1402,21 @@ def write_report(path, sub_stats, summary, gemini_ok, started, prefix):
                        sorted(s["qf"].items(), key=lambda x: -x[1]))
         lines.append(f"- **Quality rejects:** {sum(s['qf'].values())} ({qs}) — "
                      f"ka=keep-alive, jitter, dl=download/speed, up=upload")
-    if s.get("gn_excluded"):
-        lines.append(f"- **GreyNoise excluded:** {s['gn_excluded']} configs "
-                     f"(super-noisy / suspicious / malicious scanner IPs filtered out)")
+    if s.get("gn_enabled"):
+        gn_st = s.get("gn_stats") or {}
+        gn_exc = s.get("gn_excluded", 0)
+        cfg_word = "config" if gn_exc == 1 else "configs"
+        if gn_st:
+            lines.append(
+                f"- **GreyNoise check:** {gn_exc} {cfg_word} excluded "
+                f"(checked {gn_st.get('ips', 0)} unique IPs — "
+                f"{gn_st.get('clean', 0)} clean, {gn_st.get('errors', 0)} API/rate-limit errors)"
+            )
+        else:
+            lines.append(
+                f"- **GreyNoise excluded:** {gn_exc} {cfg_word} "
+                f"(super-noisy / suspicious / malicious scanner IPs filtered out)"
+            )
     lines.append(f"- **In sub:** **{s['in_sub']}** configs = "
                  f"**{s['gemini_in_sub']}** \u264aGemini"
                  + (f" + **{s['iran_in_sub']}** Iran (\U0001f1ee\U0001f1f7 domestic/tunnel)" if s.get("iran_in_sub") else "")
@@ -1428,15 +1455,6 @@ def write_report(path, sub_stats, summary, gemini_ok, started, prefix):
                       f"{repo}/main/{prefix}.txt"]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines).rstrip() + "\n")
-
-
-def git_commit_outputs(prefix):
-    """On GitHub Actions the workflow's 'Commit new subscription' step handles
-    all git operations.  Returning False here tells the caller that nothing was
-    committed yet so the workflow step will take over.
-    On a local run this function is also a no-op (git push requires credentials
-    that are not available locally by default)."""
-    return False
 
 
 # ---------------------------------------------------------------- main
@@ -1493,9 +1511,6 @@ def main():
     print(f"       workers={workers}  max_latency={max_latency}ms  "
           f"countries={','.join(sorted(allowed))}")
     print("=" * 70, flush=True)
-
-    if args.dry_run:
-        args.xray = None  # not needed
 
     # 1. collect configs
     if args.configs_file:
@@ -1596,13 +1611,14 @@ def main():
 
     # GreyNoise threat intelligence filter (drop suspicious/malicious scanner IPs)
     gn_excluded = []
+    gn_stats = {}
     if gn_enabled and gn_blocked:
         candidates = gemini_ok + iran_ok + (alive_only if include_alive else [])
         if candidates:
             print()
             print(f"[*] Checking GreyNoise threat intelligence for {len(candidates)} candidates "
                   f"(blocking: {', '.join(sorted(gn_blocked))})...")
-            _, gn_excluded = filter_candidates_by_greynoise(candidates, gn_blocked)
+            _, gn_excluded = filter_candidates_by_greynoise(candidates, gn_blocked, stats_out=gn_stats)
             if gn_excluded:
                 excluded_ids = {id(r) for r in gn_excluded}
                 gemini_ok = [r for r in gemini_ok if id(r) not in excluded_ids]
@@ -1613,7 +1629,7 @@ def main():
                     ip_disp = ex.get("greynoise_ip") or ex.get("ip") or "unknown"
                     print(f"    - [{ex.get('greynoise_class', '').upper()}] {ip_disp:15} | {ex.get('loc', '??')} | {ex.get('name', '')}")
             else:
-                print("[+] All sub candidates passed GreyNoise threat check!")
+                print(f"[+] GreyNoise check done ({gn_stats.get('ips', 0)} IPs checked, {gn_stats.get('errors', 0)} errors) — all candidates passed!")
 
     final_links = []
     for r in gemini_ok:
@@ -1671,7 +1687,9 @@ def main():
         "raw_gemini": raw_gemini,
         "blocked": blocked,
         "qf": dict(qf),
+        "gn_enabled": gn_enabled and bool(gn_blocked),
         "gn_excluded": len(gn_excluded),
+        "gn_stats": gn_stats,
         "gemini_in_sub": len(gemini_ok),
         "iran_in_sub": len(iran_ok),
         "alive_in_sub": len(alive_only) if include_alive else 0,
@@ -1716,8 +1734,6 @@ def main():
         write_report(report_path, sub_stats, summary, gemini_ok,
                      started, args.out_prefix)
         print(f"    {report_path}")
-        if git_commit_outputs(args.out_prefix):
-            print("[+] outputs committed to the repository")
         repo = os.environ.get("GITHUB_REPOSITORY")
         if repo:
             print(f"    sub link: https://raw.githubusercontent.com/{repo}/main/{args.out_prefix}.txt")

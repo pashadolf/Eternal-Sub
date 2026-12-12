@@ -243,12 +243,15 @@ try:
     tester.query_greynoise_classification = lambda ip, timeout=4: mock_db.get(ip, 'clean')
 
     test_cands = [item_susp, item_clean, item_noise, {'raw': 'trojan://p@6.6.6.6:443#mal', 'ip': '6.6.6.6', 'name': 'mal'}]
-    kept, excluded = tester.filter_candidates_by_greynoise(test_cands, {'suspicious', 'malicious'})
+    gn_stats = {}
+    kept, excluded = tester.filter_candidates_by_greynoise(test_cands, {'suspicious', 'malicious'}, stats_out=gn_stats)
     
     assert [k['name'] for k in kept] == ['fr', 'us_noise'], f"Unexpected kept: {kept}"
     assert [x['name'] for x in excluded] == ['susp1', 'mal'], f"Unexpected excluded: {excluded}"
     assert excluded[0]['greynoise_class'] == 'suspicious'
     assert excluded[1]['greynoise_class'] == 'malicious'
+    assert gn_stats['ips'] == 4 and gn_stats['clean'] == 1 and gn_stats['flagged'] == 2, gn_stats
+    assert tester.sub_short_name('https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/light/configs_base64.txt') == '0xRadikal/configs_base64.txt'
 finally:
     tester.query_greynoise_classification = orig_query
 
