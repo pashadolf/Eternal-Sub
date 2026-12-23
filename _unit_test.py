@@ -35,6 +35,8 @@ links = tester.content_to_links('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#old\n
 assert links == [ss22_link, 'vless://u@2.3.4.5:443?security=tls#y'], links
 links_no_ss = tester.content_to_links('ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:443#old\n' + ss22_link + '\nvless://u@2.3.4.5:443?security=tls#y', allow_ss2022=False)
 assert links_no_ss == ['vless://u@2.3.4.5:443?security=tls#y'], links_no_ss
+links_no_vmess = tester.content_to_links('vmess://' + vm + '\nvless://u@2.3.4.5:443?security=tls#y', allow_vmess=False)
+assert links_no_vmess == ['vless://u@2.3.4.5:443?security=tls#y'], links_no_vmess
 sb_ss22 = tester.singbox_outbound(ss22_link)
 assert sb_ss22 and sb_ss22['type'] == 'shadowsocks' and sb_ss22['method'] == '2022-blake3-aes-256-gcm', sb_ss22
 assert tester.link_has_fp(ss22_link) is True

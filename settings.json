@@ -8,6 +8,7 @@
   "include_alive_no_gemini": false,
   "require_fingerprint": true,
   "allow_ss2022": false,
+  "allow_vmess": false,
   "greynoise_filter": true,
   "greynoise_block_classifications": [
     "suspicious",
