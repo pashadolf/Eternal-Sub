@@ -2,7 +2,8 @@ name: Gemini Sub Builder (Github-Gemini)
 
 on:
   schedule:
-    - cron: "20 5 * * *" # daily ~08:50 Tehran (UTC+3:30), odd minute avoids GitHub Actions :30 queue delays so it runs at ~09:00
+    - cron: "20 5 * * *"  # daily ~08:50 Tehran (UTC+3:30), odd minute avoids GitHub Actions :30 queue delays
+    - cron: "33 20 * * *" # daily ~00:03 Tehran (UTC+3:30), avoids :30 queue delays
   workflow_dispatch:
   push:
     branches: [main]
@@ -77,4 +78,6 @@ jobs:
             git commit -m "[skip ci] update Github-Gemini sub (xray ${XRAY_VERSION} + sing-box ${SINGBOX_VERSION}, $(date -u '+%Y-%m-%d %H:%M') UTC)"
             git pull --rebase --autostash origin main || true
             git push origin HEAD:main
+            curl -fsS --max-time 15 "https://purge.jsdelivr.net/gh/pashadolf/Eternal-Sub@main/Github-Gemini.txt" > /dev/null || true
+            curl -fsS --max-time 15 "https://purge.jsdelivr.net/gh/pashadolf/Eternal-Sub@main/Github-Gemini-plain.txt" > /dev/null || true
           fi
