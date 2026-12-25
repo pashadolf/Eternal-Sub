@@ -119,6 +119,9 @@
     "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/refs/heads/main/WHITE-CIDR-RU-all.txt",
     "https://raw.githubusercontent.com/shaoyouvip/free/refs/heads/main/base64.txt",
     "https://raw.githubusercontent.com/zhuhaiuk/free-nodes/refs/heads/main/nodes.txt",
-    "https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/SSTime"
+    "https://raw.githubusercontent.com/NiREvil/vless/refs/heads/main/sub/SSTime",
+    "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/anytls.txt",
+    "https://raw.githubusercontent.com/DaBao-Lee/V2RayN-NodeShare/main/base64",
+    "https://radarhub.top/by-protocol/anytls.txt"
   ]
 }
