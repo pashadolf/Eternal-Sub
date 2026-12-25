@@ -15,6 +15,7 @@ import base64
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -1099,6 +1100,24 @@ def _record_core_crash(key, stderr_text):
             samples.append(msg)
 
 
+def _wait_local_port(port, proc, timeout=3.0):
+    """Wait until 127.0.0.1:port accepts TCP or proc exits."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            return False
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.1)
+        try:
+            s.connect(("127.0.0.1", port))
+            return True
+        except OSError:
+            time.sleep(0.05)
+        finally:
+            s.close()
+    return proc.poll() is None
+
+
 def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowed,
                 gemini_timeout, workdir, qcfg, country_allowed_subs=None):
     idx = worker_index()
@@ -1158,11 +1177,14 @@ def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowe
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE,
                                 env=proc_env)
-        time.sleep(0.3)
-        if proc.poll() is not None:
-            err_b = proc.stderr.read() if proc.stderr else b""
-            _record_core_crash(f"{core}:{res['proto']}", err_b.decode("utf-8", "ignore"))
-            res["status"] = "CRASH"
+        if not _wait_local_port(port, proc, timeout=3.0):
+            if proc.poll() is not None:
+                err_b = proc.stderr.read() if proc.stderr else b""
+                _record_core_crash(f"{core}:{res['proto']}", err_b.decode("utf-8", "ignore"))
+                res["status"] = "CRASH"
+            else:
+                _record_core_crash(f"{core}:{res['proto']}", f"port {port} not ready in 3.0s")
+                res["status"] = "TIMEOUT"
             return res
 
         t0 = time.time()

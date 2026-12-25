@@ -1,5 +1,5 @@
 {
-  "workers": 50,
+  "workers": 24,
   "base_port": 28100,
   "max_latency_ms": 4000,
   "gemini_timeout_s": 8,
@@ -130,6 +130,10 @@
     "https://raw.githubusercontent.com/10ium/VpnClashFaCollector/main/sub/configfa/anytls.txt",
     "https://raw.githubusercontent.com/10ium/VpnClashFaCollector/main/sub/all/anytls.txt",
     "https://raw.githubusercontent.com/Mr-Meshky/vify/main/configs/anytls.txt",
-    "https://raw.githubusercontent.com/jagger235711/V2rayCollector/main/results/anytls.txt"
+    "https://raw.githubusercontent.com/jagger235711/V2rayCollector/main/results/anytls.txt",
+    "https://raw.githubusercontent.com/MustafaBaqer/VestraNet-Nodes/main/protocols/hy2.txt",
+    "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/tuic.txt",
+    "https://raw.githubusercontent.com/MustafaBaqer/VestraNet-Nodes/main/protocols/tuic.txt",
+    "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/tuic.txt"
   ]
 }
