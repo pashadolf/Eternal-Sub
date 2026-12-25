@@ -1,7 +1,7 @@
 # Github-Gemini — Build Report
 
-- **Run:** https://github.com/pashadolf/Eternal-Sub/actions/runs/51795272471
-- **Date (UTC):** 2026-12-25 13:52
+- **Run:** https://github.com/pashadolf/Eternal-Sub/actions/runs/51795539048
+- **Date (UTC):** 2026-12-25 13:55
 - **Duration:** 0 min
 - **Xray core:** v26.12.22
 - **Sing-box core:** v1.14.11
@@ -9,16 +9,16 @@
 ## Funnel
 
 - **No-fingerprint excluded:** 5149 configs (require_fingerprint=true — no uTLS fp in link)
-- **Tested:** 3092 configs — **alive:** 2 (2 in allowed countries, 0 in other countries skipped)
-- **Gemini-OK:** 2 of 2 (0 Gemini-blocked)
-- **GreyNoise check:** 1 config excluded (checked 3 unique IPs — 2 clean, 0 API/rate-limit errors)
+- **Tested:** 3092 configs — **alive:** 1 (1 in allowed countries, 0 in other countries skipped)
+- **Gemini-OK:** 1 of 1 (0 Gemini-blocked)
+- **GreyNoise check:** 0 configs excluded (checked 1 unique IPs — 1 clean, 0 API/rate-limit errors)
 - **In sub:** **1** configs = **1** ♊Gemini + **0** alive-only (allowed country, no Gemini, passed quality)
 
 ## ♊Gemini configs in sub by country
 
 | Country | Gemini-OK |
 |---|---|
-| NL 🇳🇱 | 1 |
+| DE 🇩🇪 | 1 |
 
 ## Protocols in sub
 
@@ -59,7 +59,7 @@
 | 27 | acymz/V2.txt | 167 | 1 | 0 | 0 |
 | 28 | pourih/pfs_servers.txt | 328 | 0 | 0 | 0 |
 | 29 | ShatakVPN/all.txt | 471 | 152 | 0 | 0 |
-| 30 | cbusifabcap/Z.txt | 885 | 217 | 1 | 1 |
+| 30 | cbusifabcap/Z.txt | 885 | 217 | 0 | 0 |
 | 31 | wuqb2i4f/mix | 70 | 47 | 0 | 0 |
 | 32 | whoahaow/bypass-all.txt | 1678 | 229 | 0 | 0 |
 | 33 | peasoft/list_raw.txt | 153 | 0 | 0 | 0 |
@@ -107,6 +107,6 @@
 | 75 | 10ium/anytls.txt | 2 | 2 | 0 | 0 |
 | 76 | Mr-Meshky/anytls.txt | 3 | 3 | 0 | 0 |
 | 77 | jagger235711/anytls.txt | 2 | 2 | 0 | 0 |
-| | **TOTAL** | **64689** | **14744** | **2** | **2** |
+| | **TOTAL** | **64689** | **14744** | **1** | **1** |
 
 **Subscription:** https://raw.githubusercontent.com/pashadolf/Eternal-Sub/main/Github-Gemini.txt
