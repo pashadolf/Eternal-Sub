@@ -1492,6 +1492,8 @@ def main():
     max_configs = args.max_configs or int(settings.get("max_configs", 20000))
     budget_min = float(settings.get("runtime_budget_min", 90))
     include_alive = bool(settings.get("include_alive_no_gemini", True))
+    enable_singbox = bool(settings.get("enable_singbox", True))
+    enable_xray = bool(settings.get("enable_xray", True))
     require_fp = bool(settings.get("require_fingerprint", False))
     allow_ss2022 = bool(settings.get("allow_ss2022", True))
     allow_vmess = bool(settings.get("allow_vmess", True))
@@ -1536,11 +1538,24 @@ def main():
             urls, require_fp,
             allow_ss2022=allow_ss2022, allow_vmess=allow_vmess)
 
+    # Filter to enabled cores and always order Sing-box before Xray
+    if not enable_singbox and not enable_xray:
+        print("[!] both enable_singbox and enable_xray are false — nothing to test")
+        sys.exit(2)
+    items = [
+        it for it in items
+        if (enable_singbox and core_for_link(it["raw"]) == "singbox")
+        or (enable_xray and core_for_link(it["raw"]) == "xray")
+    ]
+    sb_count = sum(1 for it in items if core_for_link(it["raw"]) == "singbox")
+    xr_count = sum(1 for it in items if core_for_link(it["raw"]) == "xray")
+    items.sort(key=lambda it: 0 if core_for_link(it["raw"]) == "singbox" else 1)
+
     total_no_fp = sum(st.get("no_fp", 0) for st in sub_stats)
     total_unique = len(items)
     if total_unique > max_configs:
         items = items[:max_configs]
-    print(f"[+] unique configs: {total_unique}"
+    print(f"[+] unique configs: {total_unique} (sing-box: {sb_count}, xray: {xr_count})"
           + (f" (testing first {len(items)})" if total_unique > len(items) else "")
           + (f" | excluded {total_no_fp} without fingerprint"
              if require_fp and total_no_fp else ""))
@@ -1554,64 +1569,89 @@ def main():
             print(f"    {st['url'][:70]:<70} fetched={st['fetched']} unique={st['unique']}")
         sys.exit(0)
 
-    # 2. cores (xray + sing-box)
-    xray_path = find_xray(args.xray)
-    if not xray_path:
-        print("[!] xray binary not found — pass --xray PATH")
-        sys.exit(2)
-    print(f"[+] xray: {xray_path}")
-
-    singbox_path = find_singbox(args.singbox)
-    if singbox_path:
-        print(f"[+] sing-box: {singbox_path}")
+    # 2. cores (sing-box first, then xray)
+    singbox_path = None
+    if enable_singbox:
+        singbox_path = find_singbox(args.singbox)
+        if singbox_path:
+            print(f"[+] sing-box: {singbox_path}")
+        elif not enable_xray:
+            print("[!] sing-box binary not found — pass --singbox PATH")
+            sys.exit(2)
+        else:
+            print("[!] sing-box binary not found — sing-box protocols (hy2/tuic/anytls/ss2022/naive) will be skipped")
     else:
-        print("[!] sing-box binary not found — sing-box protocols (hy2/tuic/anytls/ss2022/naive) will be skipped")
+        print("[*] sing-box disabled via settings.json (enable_singbox=false)")
+
+    xray_path = None
+    if enable_xray:
+        xray_path = find_xray(args.xray)
+        if not xray_path:
+            print("[!] xray binary not found — pass --xray PATH")
+            sys.exit(2)
+        print(f"[+] xray: {xray_path}")
+    else:
+        print("[*] xray disabled via settings.json (enable_xray=false)")
 
     workdir = os.path.join(os.environ.get("RUNNER_TEMP", os.environ.get("TEMP", "/tmp")),
                            "gemini_tester")
     os.makedirs(workdir, exist_ok=True)
 
-    # 3. parallel test
-    print(f"[*] testing {len(items)} configs with {workers} workers "
-          f"(budget {budget_min:.0f} min) ...", flush=True)
+    # 3. phased parallel test: sing-box phase FIRST, then xray phase
+    sb_items = [it for it in items if core_for_link(it["raw"]) == "singbox"] if enable_singbox and singbox_path else []
+    xr_items = [it for it in items if core_for_link(it["raw"]) == "xray"] if enable_xray and xray_path else []
+    phases = []
+    if sb_items:
+        phases.append(("sing-box", sb_items))
+    if xr_items:
+        phases.append(("xray", xr_items))
+    total_to_test = len(sb_items) + len(xr_items)
+
+    print(f"[*] testing {total_to_test} configs with {workers} workers "
+          f"(order: {' -> '.join(p[0] for p in phases) or 'none'}, budget {budget_min:.0f} min) ...", flush=True)
 
     results = []
     deadline = started + budget_min * 60
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futs = {pool.submit(test_config, xray_path, singbox_path, it, base_port, max_latency,
-                            allowed, gemini_timeout, workdir, qcfg, country_allowed_subs): it
-                for it in items}
-        done = 0
-        for fut in as_completed(futs):
-            done += 1
-            res = fut.result()
-            results.append(res)
-            name = res["name"][:38]
-            tag = f"[{done}/{len(items)}]"
-            g_hint = f" (Google:{res['google_loc']})" if res.get("google_loc") and res["google_loc"] != res["loc"] else ""
-            if res["status"] == "PASS_GEMINI":
-                tprint(f"{tag} PASS {res['loc']} {res['ping']:>5}ms gemini=OK{g_hint}  {name}")
-            elif res["status"] == "GEMINI_QFAIL":
-                tprint(f"{tag} QF   {res['loc']} {res['ping']:>5}ms "
-                       f"gemini=OK qfail={res['q_fail']}  {name}")
-            elif res["status"] == "PASS_IRAN":
-                tprint(f"{tag} PASS IR {res['ping']:>5}ms iran=OK (quality passed)  {name}")
-            elif res["status"] == "IRAN_QFAIL":
-                tprint(f"{tag} QF   IR {res['ping']:>5}ms iran=FAIL qfail={res['q_fail']}  {name}")
-            elif res["status"] == "GEMINI_BLOCKED":
-                blk_hint = f" (Google:{res['google_loc']})" if res.get("google_loc") else ""
-                tprint(f"{tag} blk  {res['loc']} {res['ping']:>5}ms gemini=NO{blk_hint}  {name}")
-            elif res["status"] == "OTHER_COUNTRY":
-                tprint(f"{tag} skip {res['loc']:>2} {res['ping']:>5}ms           {name}")
-            elif res["alive"]:
-                tprint(f"{tag} slow {res['loc']:>2} {res['ping']:>5}ms           {name}")
-            else:
-                tprint(f"{tag} dead          --              {name}")
-            if time.time() > deadline and done < len(items):
-                tprint(f"[!] runtime budget reached — cancelling remaining tests")
-                for f2 in futs:
-                    f2.cancel()
-                break
+    done = 0
+    for phase_name, phase_items in phases:
+        if time.time() > deadline:
+            tprint(f"[!] runtime budget reached before {phase_name} phase")
+            break
+        print(f"[*] --- Phase: {phase_name} ({len(phase_items)} configs) ---", flush=True)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = {pool.submit(test_config, xray_path, singbox_path, it, base_port, max_latency,
+                                allowed, gemini_timeout, workdir, qcfg, country_allowed_subs): it
+                    for it in phase_items}
+            for fut in as_completed(futs):
+                done += 1
+                res = fut.result()
+                results.append(res)
+                name = res["name"][:38]
+                tag = f"[{done}/{total_to_test}]"
+                g_hint = f" (Google:{res['google_loc']})" if res.get("google_loc") and res["google_loc"] != res["loc"] else ""
+                if res["status"] == "PASS_GEMINI":
+                    tprint(f"{tag} PASS {res['loc']} {res['ping']:>5}ms gemini=OK{g_hint}  {name}")
+                elif res["status"] == "GEMINI_QFAIL":
+                    tprint(f"{tag} QF   {res['loc']} {res['ping']:>5}ms "
+                           f"gemini=OK qfail={res['q_fail']}  {name}")
+                elif res["status"] == "PASS_IRAN":
+                    tprint(f"{tag} PASS IR {res['ping']:>5}ms iran=OK (quality passed)  {name}")
+                elif res["status"] == "IRAN_QFAIL":
+                    tprint(f"{tag} QF   IR {res['ping']:>5}ms iran=FAIL qfail={res['q_fail']}  {name}")
+                elif res["status"] == "GEMINI_BLOCKED":
+                    blk_hint = f" (Google:{res['google_loc']})" if res.get("google_loc") else ""
+                    tprint(f"{tag} blk  {res['loc']} {res['ping']:>5}ms gemini=NO{blk_hint}  {name}")
+                elif res["status"] == "OTHER_COUNTRY":
+                    tprint(f"{tag} skip {res['loc']:>2} {res['ping']:>5}ms           {name}")
+                elif res["alive"]:
+                    tprint(f"{tag} slow {res['loc']:>2} {res['ping']:>5}ms           {name}")
+                else:
+                    tprint(f"{tag} dead          --              {name}")
+                if time.time() > deadline and done < total_to_test:
+                    tprint(f"[!] runtime budget reached — cancelling remaining tests")
+                    for f2 in futs:
+                        f2.cancel()
+                    break
 
     # 4. build subscription (quality gate applies to every entry)
     gemini_ok = sorted([r for r in results if r["gemini"] and r["quality_ok"]],

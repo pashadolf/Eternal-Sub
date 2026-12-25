@@ -6,6 +6,8 @@
   "max_configs": 50000,
   "runtime_budget_min": 90,
   "include_alive_no_gemini": false,
+  "enable_singbox": true,
+  "enable_xray": false,
   "require_fingerprint": true,
   "allow_ss2022": false,
   "allow_vmess": false,
