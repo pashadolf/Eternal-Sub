@@ -349,6 +349,8 @@ m_dedup = tester.deduplicate_by_fp_priority([
 ])
 assert len(m_dedup) == 1 and m_dedup[0]['subs'] == {other_sub, radikal_light}, m_dedup
 
+sb_tuic_ai = tester.singbox_outbound('tuic://c11ff50c-f582-11ee-94df-f23c9164ca5d:pw@1.2.3.4:443?alpn=h3&congestion_control=bbr&sni=t.com&allow_insecure=1#tuic-ai')
+assert sb_tuic_ai and sb_tuic_ai['tls']['insecure'] is True, sb_tuic_ai
 print('Sing-box dual-core parsers OK')
 
 print('ALL UNIT TESTS PASSED')

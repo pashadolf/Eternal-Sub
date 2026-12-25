@@ -315,7 +315,8 @@ def _split_uri_auth_host_query(link, scheme_len):
 
 def _is_insecure(p):
     return (p.get("insecure", "").lower() in ("1", "true", "yes") or
-            p.get("allowinsecure", "").lower() in ("1", "true", "yes"))
+            p.get("allowinsecure", "").lower() in ("1", "true", "yes") or
+            p.get("allow_insecure", "").lower() in ("1", "true", "yes"))
 
 
 def _decode_ss2022_parts(link):
