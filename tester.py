@@ -1405,17 +1405,60 @@ def extract_candidate_ips(r):
     return ips
 
 
-def query_greynoise_classification(ip, timeout=4):
+GREYNOISE_CACHE_DEFAULT = ".cache/greynoise_cache.json"
+GREYNOISE_CACHE_TTL_S = 7 * 86400  # 7 days
+
+
+def _load_greynoise_cache(cache_path, ttl_s=GREYNOISE_CACHE_TTL_S):
+    if not cache_path or not os.path.isfile(cache_path):
+        return {}
+    now = time.time()
+    try:
+        with open(cache_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            return {}
+        out = {}
+        for ip, entry in raw.items():
+            if not isinstance(entry, dict):
+                continue
+            cls = str(entry.get("cls", "")).lower()
+            ts = float(entry.get("ts", 0))
+            if cls and cls != "error" and (now - ts) < ttl_s:
+                out[ip] = {"cls": cls, "ts": ts}
+        return out
+    except Exception:
+        return {}
+
+
+def _save_greynoise_cache(cache_path, cache):
+    if not cache_path:
+        return
+    try:
+        parent = os.path.dirname(os.path.abspath(cache_path))
+        os.makedirs(parent, exist_ok=True)
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(cache, f, indent=2, sort_keys=True)
+    except Exception:
+        pass
+
+
+def query_greynoise_classification(ip, timeout=4, api_key=None):
     """
     Query GreyNoise Community API for IP threat intelligence.
+    Uses optional GREYNOISE_API_KEY env var (header 'key').
     Retries once on HTTP 429 rate-limit.
     Returns: 'clean', 'unknown', 'benign', 'suspicious', 'malicious', or 'error'
     """
     if not ip or not re.match(r"^\d+\.\d+\.\d+\.\d+$", ip):
         return "clean"
     url = f"https://api.greynoise.io/v3/community/{ip}"
+    headers = {"User-Agent": "curl/8.2.1"}
+    key = (api_key if api_key is not None else os.environ.get("GREYNOISE_API_KEY", "")).strip()
+    if key:
+        headers["key"] = key
     for attempt in (1, 2):
-        req = urllib.request.Request(url, headers={"User-Agent": "curl/8.2.1"})
+        req = urllib.request.Request(url, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode())
@@ -1432,11 +1475,13 @@ def query_greynoise_classification(ip, timeout=4):
     return "error"
 
 
-def filter_candidates_by_greynoise(candidates, blocked_classes, max_workers=4, stats_out=None):
+def filter_candidates_by_greynoise(candidates, blocked_classes, max_workers=4,
+                                   stats_out=None, cache_path=GREYNOISE_CACHE_DEFAULT):
     """
     Check egress and server IPs of candidate configs against GreyNoise Community API.
-    Drops candidates whose IP classification is in blocked_classes (e.g. {'suspicious', 'malicious'}).
-    Fails-open on API errors or timeouts (never drops when GreyNoise is unreachable).
+    - Uses a 7-day JSON cache (default: .cache/greynoise_cache.json) to skip repeat IPs.
+    - NEVER caches 'error' (rate-limit/timeout), so unchecked IPs are retried on the next run.
+    - Fails-open on API errors or timeouts (unchecked IPs stay in the sub for this run).
     Returns: (kept_candidates, excluded_candidates)
     """
     if not candidates or not blocked_classes:
@@ -1453,20 +1498,59 @@ def filter_candidates_by_greynoise(candidates, blocked_classes, max_workers=4, s
     if not unique_ips:
         return list(candidates), []
 
+    eff_cache_path = os.environ.get("GREYNOISE_CACHE_PATH", cache_path) if cache_path else None
+    cache = _load_greynoise_cache(eff_cache_path) if eff_cache_path else {}
+    now = time.time()
+
     ip_classifications = {}
-    with ThreadPoolExecutor(max_workers=min(max_workers, len(unique_ips))) as ex:
-        futs = {ex.submit(query_greynoise_classification, ip): ip for ip in unique_ips}
-        for fut in futs:
-            ip = futs[fut]
-            try:
-                ip_classifications[ip] = fut.result()
-            except Exception:
-                ip_classifications[ip] = "error"
+    uncached_ips = []
+    cached_hits = 0
+    for ip in unique_ips:
+        if ip in cache:
+            ip_classifications[ip] = cache[ip]["cls"]
+            cached_hits += 1
+        else:
+            uncached_ips.append(ip)
+
+    if uncached_ips:
+        rate_limited = threading.Event()
+
+        def _query(ip):
+            if rate_limited.is_set():
+                return "error"
+            cls = query_greynoise_classification(ip)
+            if cls == "error":
+                # Keep checking conservatively only for first transient error;
+                # if multiple errors occur back-to-back, caller still fails-open.
+                return "error"
+            return cls
+
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(uncached_ips))) as ex:
+            futs = {ex.submit(_query, ip): ip for ip in uncached_ips}
+            consec_errors = 0
+            for fut in futs:
+                ip = futs[fut]
+                try:
+                    cls = fut.result()
+                except Exception:
+                    cls = "error"
+                ip_classifications[ip] = cls
+                if cls == "error":
+                    consec_errors += 1
+                    if consec_errors >= 3:
+                        rate_limited.set()
+                else:
+                    consec_errors = 0
+                    cache[ip] = {"cls": cls, "ts": now}
+
+        if eff_cache_path:
+            _save_greynoise_cache(eff_cache_path, cache)
 
     if stats_out is not None:
         cls_counts = Counter(ip_classifications.values())
         stats_out.update({
             "ips": len(unique_ips),
+            "cached": cached_hits,
             "clean": cls_counts.get("clean", 0),
             "errors": cls_counts.get("error", 0),
             "flagged": sum(cls_counts.get(c, 0) for c in blocked_classes),
@@ -1537,9 +1621,10 @@ def write_report(path, sub_stats, summary, gemini_ok, started, prefix):
         gn_exc = s.get("gn_excluded", 0)
         cfg_word = "config" if gn_exc == 1 else "configs"
         if gn_st:
+            cached_note = f", {gn_st['cached']} cached" if gn_st.get("cached") else ""
             lines.append(
                 f"- **GreyNoise check:** {gn_exc} {cfg_word} excluded "
-                f"(checked {gn_st.get('ips', 0)} unique IPs — "
+                f"(checked {gn_st.get('ips', 0)} unique IPs{cached_note} — "
                 f"{gn_st.get('clean', 0)} clean, {gn_st.get('errors', 0)} API/rate-limit errors)"
             )
         else:

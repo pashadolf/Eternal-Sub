@@ -57,10 +57,20 @@ jobs:
           chmod +x ./bin/sing-box
           LD_LIBRARY_PATH=./bin ./bin/sing-box version
 
+      - name: Restore GreyNoise Cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/greynoise_cache.json
+          key: greynoise-cache-${{ github.run_id }}
+          restore-keys: |
+            greynoise-cache-
+
       - name: Run Unit Tests
         run: python _unit_test.py
 
       - name: Run Tester
+        env:
+          GREYNOISE_API_KEY: ${{ secrets.GREYNOISE_API_KEY }}
         run: python tester.py --settings settings.json --xray ./bin/xray --singbox ./bin/sing-box --out-prefix Github-Gemini
 
       # Runs only if the tester succeeded (exit 0).
