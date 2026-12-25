@@ -27,7 +27,7 @@
 | هسته | پروتکل‌ها و ترنسپورت‌های پشتیبانی‌شده | فیلتر امنیتی و ضد DPI |
 | :--- | :--- | :--- |
 | **Xray-core** | `VLESS` (Reality, TCP, RAW, XHTTP, gRPC, WS, H2)، `Trojan` (`VMess` در تنظیمات فعلی غیرفعال است) | الزام داشتن uTLS Fingerprint (`fp`) یا Reality |
-| **Sing-box** | `Hysteria 2` (`hy2://` / `hysteria2://` + Salamander + Port Hopping)، `TUIC v5`، `AnyTLS`، `NaiveProxy`، (`Shadowsocks-2022` در تنظیمات فعلی غیرفعال است) | شدوساکس‌های قدیمی کاملاً مسدود هستند و `SS-2022` فعلاً غیرفعال شده است |
+| **Sing-box** | `Hysteria 2` (`hy2://` / `hysteria2://` + Salamander + Port Hopping)، `TUIC v5`، `AnyTLS`، `NaiveProxy`، `SSH` (`ssh://`)، `WireGuard` (`wireguard://` کامل به صورت Endpoint 1.14)، (`Shadowsocks-2022` در تنظیمات فعلی غیرفعال است) | شدوساکس‌های قدیمی کاملاً مسدود هستند و `SS-2022` فعلاً غیرفعال شده است |
 
 > [!TIP]
 > از آنجا که خروجی ساب ترکیبی از پروتکل‌های مدرن (`VLESS Reality`، `Hysteria 2`، `AnyTLS`) است، برای استفاده از تمام کانفیگ‌ها از کلاینت‌هایی با پشتیبانی **Sing-box / Dual-Core** مثل **Hiddify**، **v2rayN**، **v2rayNG** (نسخه‌های جدید)، **Nekobox** یا **Shadowrocket** استفاده کنید.

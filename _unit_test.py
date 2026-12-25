@@ -351,6 +351,13 @@ assert len(m_dedup) == 1 and m_dedup[0]['subs'] == {other_sub, radikal_light}, m
 
 sb_tuic_ai = tester.singbox_outbound('tuic://c11ff50c-f582-11ee-94df-f23c9164ca5d:pw@1.2.3.4:443?alpn=h3&congestion_control=bbr&sni=t.com&allow_insecure=1#tuic-ai')
 assert sb_tuic_ai and sb_tuic_ai['tls']['insecure'] is True, sb_tuic_ai
+sb_ssh = tester.singbox_outbound('ssh://demo_user:demo_pass@203.0.113.10:2222#ssh-node')
+assert sb_ssh and sb_ssh['type'] == 'ssh' and sb_ssh['user'] == 'demo_user' and sb_ssh['password'] == 'demo_pass' and sb_ssh['server_port'] == 2222, sb_ssh
+assert tester.proto_label('ssh://u:p@1.2.3.4:22#s') == 'ssh'
+assert tester.link_has_fp('ssh://u:p@1.2.3.4:22#s') is True
+sb_wg = tester.singbox_outbound('wireguard://PRIVKEY=@162.159.192.1:2408?address=172.16.0.2/32&publickey=PUBKEY=&reserved=1,2,3&mtu=1280#wg')
+assert sb_wg and sb_wg['type'] == 'wireguard' and sb_wg['peers'][0]['public_key'] == 'PUBKEY=' and sb_wg['peers'][0]['reserved'] == [1, 2, 3], sb_wg
+assert tester.singbox_outbound('wireguard://ONLYKEY=@162.159.192.1:2408') is None
 print('Sing-box dual-core parsers OK')
 
 print('ALL UNIT TESTS PASSED')

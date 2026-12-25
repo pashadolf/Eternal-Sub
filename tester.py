@@ -31,6 +31,7 @@ XRAY_SCHEMES = ("vless://", "vmess://", "trojan://")
 SINGBOX_SCHEMES = (
     "hysteria2://", "hy2://", "tuic://", "anytls://",
     "naive+https://", "naive+quic://", "naive://", "ss://",
+    "ssh://", "wireguard://",
 )
 SCHEMES = XRAY_SCHEMES + SINGBOX_SCHEMES
 SS2022_METHODS = frozenset({
@@ -516,6 +517,72 @@ def parse_ss2022_sb(link):
     }
 
 
+def parse_ssh_sb(link):
+    parsed = _split_uri_auth_host_query(link, 6)  # ssh://
+    if not parsed:
+        return None
+    userinfo, addr, port, p = parsed
+    if ":" in userinfo:
+        user, _, pw = userinfo.partition(":")
+    else:
+        user, pw = userinfo, ""
+    user = urllib.parse.unquote(user).strip()
+    pw = urllib.parse.unquote(pw)
+    if not user or not pw:
+        return None
+    return {
+        "type": "ssh",
+        "tag": "proxy",
+        "server": addr,
+        "server_port": port,
+        "user": user,
+        "password": pw,
+    }
+
+
+def parse_wireguard_sb(link):
+    """Parse a complete wireguard:// URI into a sing-box 1.14 WireGuard endpoint.
+    Incomplete stubs (missing publickey or address) return None cleanly."""
+    parsed = _split_uri_auth_host_query(link, 12)  # wireguard://
+    if not parsed:
+        return None
+    priv_key, addr, port, p = parsed
+    priv_key = urllib.parse.unquote(priv_key).strip()
+    pub_key = urllib.parse.unquote(p.get("publickey", "") or p.get("peer_public_key", "")).strip()
+    local_addr_raw = urllib.parse.unquote(p.get("address", "")).strip()
+    if not priv_key or not pub_key or not local_addr_raw:
+        return None
+    addresses = [x.strip() for x in local_addr_raw.split(",") if x.strip()]
+    if not addresses:
+        return None
+    peer = {
+        "address": addr,
+        "port": port,
+        "public_key": pub_key,
+        "allowed_ips": ["0.0.0.0/0", "::/0"],
+    }
+    res_raw = p.get("reserved", "").strip()
+    if res_raw:
+        try:
+            reserved = [int(x.strip()) for x in res_raw.split(",") if x.strip()]
+            if len(reserved) == 3:
+                peer["reserved"] = reserved
+        except ValueError:
+            pass
+    ep = {
+        "type": "wireguard",
+        "tag": "proxy",
+        "system": False,
+        "address": addresses,
+        "private_key": priv_key,
+        "peers": [peer],
+    }
+    mtu_raw = p.get("mtu", "").strip()
+    if mtu_raw.isdigit():
+        ep["mtu"] = int(mtu_raw)
+    return ep
+
+
 SINGBOX_PARSERS = {
     "hysteria2://": parse_hysteria2_sb,
     "hy2://": parse_hysteria2_sb,
@@ -525,6 +592,8 @@ SINGBOX_PARSERS = {
     "naive+quic://": parse_naive_sb,
     "naive://": parse_naive_sb,
     "ss://": parse_ss2022_sb,
+    "ssh://": parse_ssh_sb,
+    "wireguard://": parse_wireguard_sb,
 }
 
 
@@ -557,6 +626,10 @@ def proto_label(link):
         return "naive"
     if link.startswith("ss://"):
         return "ss-2022"
+    if link.startswith("ssh://"):
+        return "ssh"
+    if link.startswith("wireguard://"):
+        return "wireguard"
     out = link_outbound(link)
     if out:
         p = out.get("protocol", "unknown")
@@ -670,7 +743,8 @@ def link_has_fp(link):
     """True if the link simulates a browser TLS fingerprint (uTLS) or uses a
     modern QUIC/Stealth/2022 transport handled by sing-box (Hy2/TUIC/AnyTLS/Naive/SS-2022)."""
     if link.startswith(("hysteria2://", "hy2://", "tuic://", "anytls://",
-                        "naive+https://", "naive+quic://", "naive://")):
+                        "naive+https://", "naive+quic://", "naive://",
+                        "ssh://", "wireguard://")):
         return True
     if link.startswith("ss://"):
         return is_ss2022(link)
@@ -859,7 +933,7 @@ def fetch_url(url, timeout=25):
 
 
 _SCHEME_PAT = re.compile(
-    r"(vless|vmess|trojan|hysteria2|hy2|tuic|anytls|naive\+https|naive\+quic|naive|ss)://"
+    r"(vless|vmess|trojan|hysteria2|hy2|tuic|anytls|naive\+https|naive\+quic|naive|ss|ssh|wireguard)://"
 )
 
 
@@ -1151,13 +1225,23 @@ def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowe
         if outbound is None:
             res["status"] = "UNSUPPORTED"
             return res
-        cfg = {
-            "log": {"level": "error"},
-            "inbounds": [{"type": "socks", "tag": "socks-in",
-                          "listen": "127.0.0.1", "listen_port": port}],
-            "outbounds": [outbound, {"type": "direct", "tag": "direct"}],
-            "route": {"final": "proxy"},
-        }
+        if outbound.get("type") == "wireguard":
+            cfg = {
+                "log": {"level": "error"},
+                "inbounds": [{"type": "socks", "tag": "socks-in",
+                              "listen": "127.0.0.1", "listen_port": port}],
+                "endpoints": [outbound],
+                "outbounds": [{"type": "direct", "tag": "direct"}],
+                "route": {"final": "proxy"},
+            }
+        else:
+            cfg = {
+                "log": {"level": "error"},
+                "inbounds": [{"type": "socks", "tag": "socks-in",
+                              "listen": "127.0.0.1", "listen_port": port}],
+                "outbounds": [outbound, {"type": "direct", "tag": "direct"}],
+                "route": {"final": "proxy"},
+            }
         cmd = [singbox_path, "run", "-c", cfg_path]
         proc_env = os.environ.copy()
         sb_dir = os.path.dirname(os.path.abspath(singbox_path))
