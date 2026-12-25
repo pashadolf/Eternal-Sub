@@ -124,6 +124,10 @@
     "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/hy2.txt",
     "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/tuic.txt",
     "https://raw.githubusercontent.com/DaBao-Lee/V2RayN-NodeShare/main/base64",
-    "https://radarhub.top/by-protocol/anytls.txt"
+    "https://radarhub.top/by-protocol/anytls.txt",
+    "https://raw.githubusercontent.com/10ium/VpnClashFaCollector/main/sub/configfa/anytls.txt",
+    "https://raw.githubusercontent.com/10ium/VpnClashFaCollector/main/sub/all/anytls.txt",
+    "https://raw.githubusercontent.com/Mr-Meshky/vify/main/configs/anytls.txt",
+    "https://raw.githubusercontent.com/jagger235711/V2rayCollector/main/results/anytls.txt"
   ]
 }
