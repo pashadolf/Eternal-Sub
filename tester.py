@@ -1085,6 +1085,20 @@ def country_sub_allowed(loc, item, country_allowed_subs):
     return any(pat in s for s in item_subs for pat in patterns)
 
 
+_CORE_CRASH_LOCK = threading.Lock()
+_CORE_CRASH_COUNTS = {}
+_CORE_CRASH_SAMPLES = {}
+
+
+def _record_core_crash(key, stderr_text):
+    msg = " ".join((stderr_text or "").strip().splitlines())[:180] or "(no stderr)"
+    with _CORE_CRASH_LOCK:
+        _CORE_CRASH_COUNTS[key] = _CORE_CRASH_COUNTS.get(key, 0) + 1
+        samples = _CORE_CRASH_SAMPLES.setdefault(key, [])
+        if len(samples) < 3 and msg not in samples:
+            samples.append(msg)
+
+
 def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowed,
                 gemini_timeout, workdir, qcfg, country_allowed_subs=None):
     idx = worker_index()
@@ -1142,9 +1156,14 @@ def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowe
     try:
         proc = subprocess.Popen(cmd,
                                 stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE,
                                 env=proc_env)
         time.sleep(0.3)
+        if proc.poll() is not None:
+            err_b = proc.stderr.read() if proc.stderr else b""
+            _record_core_crash(f"{core}:{res['proto']}", err_b.decode("utf-8", "ignore"))
+            res["status"] = "CRASH"
+            return res
 
         t0 = time.time()
         trace = curl_text(["-s", "-m", str(trace_t), "--socks5-hostname",
@@ -1652,6 +1671,16 @@ def main():
                     for f2 in futs:
                         f2.cancel()
                     break
+        with _CORE_CRASH_LOCK:
+            phase_crashes = [(k, v, _CORE_CRASH_SAMPLES.get(k, []))
+                             for k, v in sorted(_CORE_CRASH_COUNTS.items())
+                             if k.startswith(phase_name.replace("-", "") + ":")]
+        if phase_crashes:
+            print(f"[!] {phase_name} early-exit diagnostics:", flush=True)
+            for k, cnt, samples in phase_crashes:
+                print(f"    - {k}: {cnt} crashed", flush=True)
+                for s in samples:
+                    print(f"        {s}", flush=True)
 
     # 4. build subscription (quality gate applies to every entry)
     gemini_ok = sorted([r for r in results if r["gemini"] and r["quality_ok"]],
