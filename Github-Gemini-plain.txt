@@ -1,1 +1,4 @@
-hysteria2://f50c6965-df53-46fb-8015-bb7633af6835@45.132.245.195:57733?insecure=1&sni=qq.edgeo.site#DE%F0%9F%87%A9%F0%9F%87%AA%E2%99%8AGemini-Alpha-India-Victor-M12-D17
+hy2://H7mP2xY9kJ4nQ8wR5tF6vB3z@vpn-us-004.fastervpn.world:443?insecure=1&sni=vpn-us-004.fastervpn.world#%F0%9F%87%A7%F0%9F%87%BFUS%F0%9F%87%BA%F0%9F%87%B8%E2%99%8AGemini-%5Bkort0881%5D%20hysteria2-1828373602
+hy2://capadm0121188a%3A7GwCxrA3X6hhmf5ivbcHqNUl@66.70.179.198:8444?sni=vpn.local&insecure=1&obfs=salamander&obfs-password=KCxd7iT2uwrrWvLM#CA%F0%9F%87%A8%F0%9F%87%A6%E2%99%8AGemini-%5BCA%5D%20CAP-01%20static%20%232
+hysteria2://b652305a-0c63-4527-8cb3-0ea582076124@23.80.89.75:2443?sni=la7.freeguard.org#%F0%9F%87%A7%F0%9F%87%BFUS%F0%9F%87%BA%F0%9F%87%B8%E2%99%8AGemini-Tango-Hotel-M12-D24
+hysteria2://b652305a-0c63-4527-8cb3-0ea582076124@51.81.87.73:2443?sni=rs6.freeguard.org#%F0%9F%87%A7%F0%9F%87%BFUS%F0%9F%87%BA%F0%9F%87%B8%E2%99%8AGemini-Quebec-Papa-M12-D24
