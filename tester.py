@@ -937,7 +937,7 @@ _SCHEME_PAT = re.compile(
 )
 
 
-def content_to_links(content, allow_ss2022=True, allow_vmess=True):
+def content_to_links(content, allow_ss2022=True, allow_vmess=True, allow_wireguard=True):
     if not _SCHEME_PAT.search(content):
         try:
             dec = b64_decode("".join(content.split()))
@@ -954,11 +954,13 @@ def content_to_links(content, allow_ss2022=True, allow_vmess=True):
             continue
         if l.startswith("vmess://") and not allow_vmess:
             continue
+        if l.startswith("wireguard://") and not allow_wireguard:
+            continue
         out.append(l)
     return out
 
 
-def download_subs(urls, require_fp=False, allow_ss2022=True, allow_vmess=True):
+def download_subs(urls, require_fp=False, allow_ss2022=True, allow_vmess=True, allow_wireguard=True):
     """Returns (items[{raw, sub}], stats[{url, fetched, unique, ping, gemini}])."""
     from concurrent.futures import ThreadPoolExecutor
 
@@ -986,7 +988,7 @@ def download_subs(urls, require_fp=False, allow_ss2022=True, allow_vmess=True):
     for url in urls:
         if url not in contents:
             continue
-        links = content_to_links(contents[url], allow_ss2022=allow_ss2022, allow_vmess=allow_vmess)
+        links = content_to_links(contents[url], allow_ss2022=allow_ss2022, allow_vmess=allow_vmess, allow_wireguard=allow_wireguard)
         st = {"url": url, "fetched": len(links), "unique": 0,
               "alive": 0, "gemini": 0, "no_fp": 0}
         order.append(st)
@@ -1022,10 +1024,10 @@ def download_subs(urls, require_fp=False, allow_ss2022=True, allow_vmess=True):
     return items, order
 
 
-def load_local_configs(path, require_fp=False, allow_ss2022=True, allow_vmess=True):
+def load_local_configs(path, require_fp=False, allow_ss2022=True, allow_vmess=True, allow_wireguard=True):
     with open(path, "r", encoding="utf-8") as f:
         content = f.read()
-    links = content_to_links(content, allow_ss2022=allow_ss2022, allow_vmess=allow_vmess)
+    links = content_to_links(content, allow_ss2022=allow_ss2022, allow_vmess=allow_vmess, allow_wireguard=allow_wireguard)
     label = f"local:{os.path.basename(path)}"
     seen, items, no_fp = {}, [], 0
     for raw in links:
@@ -1622,6 +1624,7 @@ def main():
     require_fp = bool(settings.get("require_fingerprint", False))
     allow_ss2022 = bool(settings.get("allow_ss2022", True))
     allow_vmess = bool(settings.get("allow_vmess", True))
+    allow_wireguard = bool(settings.get("allow_wireguard", True))
     gn_enabled = bool(settings.get("greynoise_filter", True))
     gn_blocked = set(c.lower() for c in settings.get("greynoise_block_classifications", ["suspicious", "malicious"]))
     qcfg = {
@@ -1648,20 +1651,20 @@ def main():
     if args.configs_file:
         items, sub_stats = load_local_configs(
             args.configs_file, require_fp,
-            allow_ss2022=allow_ss2022, allow_vmess=allow_vmess)
+            allow_ss2022=allow_ss2022, allow_vmess=allow_vmess, allow_wireguard=allow_wireguard)
     else:
         urls = settings.get("subscription_urls", [])
         if not urls:
             print("[!] no subscription_urls in settings and no --configs-file")
             sys.exit(2)
         disabled_protos = [
-            name for name, on in (("SS-2022", allow_ss2022), ("VMess", allow_vmess)) if not on
+            name for name, on in (("SS-2022", allow_ss2022), ("VMess", allow_vmess), ("WireGuard", allow_wireguard)) if not on
         ]
         note = f" ({', '.join(disabled_protos)} disabled)" if disabled_protos else ""
         print(f"[*] downloading {len(urls)} subscriptions{note} ...", flush=True)
         items, sub_stats = download_subs(
             urls, require_fp,
-            allow_ss2022=allow_ss2022, allow_vmess=allow_vmess)
+            allow_ss2022=allow_ss2022, allow_vmess=allow_vmess, allow_wireguard=allow_wireguard)
 
     # Filter to enabled cores and always order Sing-box before Xray
     if not enable_singbox and not enable_xray:

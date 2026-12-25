@@ -91,6 +91,7 @@ Eternal-Sub/
 | `require_fingerprint` | `true` | الزام uTLS Fingerprint برای لینک‌های TLS |
 | `allow_ss2022` | `false` | غیرفعال‌سازی موقت کانفیگ‌های Shadowsocks-2022 در فیلترینگ |
 | `allow_vmess` | `false` | غیرفعال‌سازی موقت کانفیگ‌های VMess در فیلترینگ |
+| `allow_wireguard` | `false` | غیرفعال‌سازی کانفیگ‌های WireGuard (اکثراً Cloudflare WARP) |
 | `greynoise_filter` | `true` | مسدودسازی آی‌پی‌های `suspicious` و `malicious` |
 | `allowed_countries` | ۱۷ کشور | `US, CA, DE, FR, NL, GB, CH, NO, TR, AE, SG, AU, NZ, FI, SE, IE, BE` |
 | `country_allowed_subs` | `SG` | محدودیت دریافت آی‌پی سنگاپور صرفاً از منبع مشخص‌شده |

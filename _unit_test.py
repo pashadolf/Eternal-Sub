@@ -358,6 +358,8 @@ assert tester.link_has_fp('ssh://u:p@1.2.3.4:22#s') is True
 sb_wg = tester.singbox_outbound('wireguard://PRIVKEY=@162.159.192.1:2408?address=172.16.0.2/32&publickey=PUBKEY=&reserved=1,2,3&mtu=1280#wg')
 assert sb_wg and sb_wg['type'] == 'wireguard' and sb_wg['peers'][0]['public_key'] == 'PUBKEY=' and sb_wg['peers'][0]['reserved'] == [1, 2, 3], sb_wg
 assert tester.singbox_outbound('wireguard://ONLYKEY=@162.159.192.1:2408') is None
+links_no_wg = tester.content_to_links('wireguard://PRIVKEY=@162.159.192.1:2408?address=172.16.0.2/32&publickey=PUBKEY=#wg\nvless://u@2.3.4.5:443?security=tls#y', allow_wireguard=False)
+assert links_no_wg == ['vless://u@2.3.4.5:443?security=tls#y'], links_no_wg
 print('Sing-box dual-core parsers OK')
 
 print('ALL UNIT TESTS PASSED')
