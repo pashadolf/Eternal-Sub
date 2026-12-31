@@ -1195,7 +1195,8 @@ def _wait_local_port(port, proc, timeout=3.0):
 
 
 def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowed,
-                gemini_timeout, workdir, qcfg, country_allowed_subs=None):
+                gemini_timeout, workdir, qcfg, country_allowed_subs=None,
+                xray_allowed=None):
     idx = worker_index()
     port = base_port + idx
     raw_link = item["raw"]
@@ -1301,7 +1302,8 @@ def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowe
                     res["status"] = "IRAN_QFAIL"
             return res
 
-        if res["loc"] not in allowed or not country_sub_allowed(res["loc"], item, country_allowed_subs):
+        eff_allowed = xray_allowed if (core == "xray" and xray_allowed is not None) else allowed
+        if res["loc"] not in eff_allowed or not country_sub_allowed(res["loc"], item, country_allowed_subs):
             res["status"] = "OTHER_COUNTRY"
             return res
 
@@ -1348,7 +1350,7 @@ def test_config(xray_path, singbox_path, item, base_port, max_latency_ms, allowe
         # 2. If google_loc is detected, it must be in the allowed_countries list
         google_geo_ok = True
         if google_loc:
-            if google_loc in UNSUPPORTED_GEMINI_COUNTRIES or google_loc not in allowed:
+            if google_loc in UNSUPPORTED_GEMINI_COUNTRIES or google_loc not in eff_allowed:
                 google_geo_ok = False
 
         gemini_pass = False
@@ -1643,9 +1645,11 @@ def write_report(path, sub_stats, summary, gemini_ok, started, prefix):
                      f"(include_alive_no_gemini=false)")
     lines += ["", "## \u264aGemini configs in sub by country", ""]
     if cc:
-        lines += ["| Country | Gemini-OK |", "|---|---|"]
-        for c, n in cc.most_common():
-            lines.append(f"| {c} {flag_of(c)} | {n} |")
+        sb_cc = Counter(r["loc"] for r in gemini_ok if (r.get("core") or core_for_link(r["raw"])) == "singbox")
+        xr_cc = Counter(r["loc"] for r in gemini_ok if (r.get("core") or core_for_link(r["raw"])) == "xray")
+        lines += ["| Country | Sing-box core | Xray core |", "|---|---|---|"]
+        for c, _ in cc.most_common():
+            lines.append(f"| {c} {flag_of(c)} | {sb_cc.get(c, 0)} | {xr_cc.get(c, 0)} |")
     else:
         lines.append("_none_")
     lines += ["", "## Protocols in sub", ""]
@@ -1694,6 +1698,10 @@ def main():
 
     allowed = set(settings.get("allowed_countries",
                  ["US", "CA", "DE", "FR", "NL", "GB", "CH", "NO", "TR", "AE", "SG", "AU", "NZ", "FI", "SE", "IE", "BE"]))
+    xray_allowed = (
+        {c.upper() for c in settings["xray_allowed_countries"]}
+        if "xray_allowed_countries" in settings else None
+    )
     country_allowed_subs = {
         k.upper(): v for k, v in settings.get("country_allowed_subs", {}).items() if v
     }
@@ -1833,7 +1841,8 @@ def main():
         print(f"[*] --- Phase: {phase_name} ({len(phase_items)} configs) ---", flush=True)
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futs = {pool.submit(test_config, xray_path, singbox_path, it, base_port, max_latency,
-                                allowed, gemini_timeout, workdir, qcfg, country_allowed_subs): it
+                                allowed, gemini_timeout, workdir, qcfg, country_allowed_subs,
+                                xray_allowed): it
                     for it in phase_items}
             for fut in as_completed(futs):
                 done += 1

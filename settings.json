@@ -7,7 +7,7 @@
   "runtime_budget_min": 90,
   "include_alive_no_gemini": false,
   "enable_singbox": true,
-  "enable_xray": false,
+  "enable_xray": true,
   "require_fingerprint": true,
   "allow_ss2022": false,
   "allow_vmess": false,
@@ -45,6 +45,10 @@
     "SE",
     "IE",
     "BE"
+  ],
+  "xray_allowed_countries": [
+    "US",
+    "CH"
   ],
   "country_allowed_subs": {
     "SG": [

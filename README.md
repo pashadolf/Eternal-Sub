@@ -87,7 +87,8 @@ Eternal-Sub/
 | `up_bytes` / `up_max_secs` | `512KB` / `10s` | حجم تست آپلود و حداکثر زمان مجاز |
 | `ka_requests` / `ka_spread` | `6` / `8` | تعداد درخواست Keep-Alive و سقف نوسان (Jitter) |
 | `enable_singbox` | `true` | فعال بودن هسته `Sing-box` (فاز اول تست) |
-| `enable_xray` | `false` | غیرفعال‌سازی موقت هسته `Xray` (فاز دوم تست) |
+| `enable_xray` | `true` | فعال بودن هسته `Xray` (فاز دوم تست) |
+| `xray_allowed_countries` | `US, CH` | محدودیت کشوری اختصاصی برای هسته `Xray` |
 | `require_fingerprint` | `true` | الزام uTLS Fingerprint برای لینک‌های TLS |
 | `allow_ss2022` | `false` | غیرفعال‌سازی موقت کانفیگ‌های Shadowsocks-2022 در فیلترینگ |
 | `allow_vmess` | `false` | غیرفعال‌سازی موقت کانفیگ‌های VMess در فیلترینگ |
